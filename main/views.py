@@ -35,6 +35,8 @@ from django.db.models import Q, ProtectedError
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from rest_framework import status
+from rest_framework.authentication import TokenAuthentication
+from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -182,10 +184,12 @@ def api_login(request):
     user = authenticate(request, username=username, password=password)
     if user is not None:
         login(request, user)
+        token, _ = Token.objects.get_or_create(user=user)
         role = get_user_role(user)
         response_data = {
             "status": True,
             "message": f"Selamat datang, {user.username}!",
+            "token": token.key,
             "username": user.username,
             "role": role,
             "user": UserSerializer(user).data,
@@ -226,10 +230,12 @@ def api_register(request):
     serializer = RegisterSerializer(data=data)
     if serializer.is_valid():
         user = serializer.save()
+        token, _ = Token.objects.get_or_create(user=user)
         return Response(
             {
                 "status": True,
                 "message": "Akun berhasil dibuat. Silakan login.",
+                "token": token.key,
                 "username": user.username,
                 "role": "consumer",
                 "user": UserSerializer(user).data,
@@ -259,10 +265,12 @@ def api_register(request):
 
 @csrf_exempt
 @api_view(["POST", "GET"])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def api_logout(request):
     """Endpoint DRF untuk logout pengguna."""
     if request.user.is_authenticated:
+        Token.objects.filter(user=request.user).delete()
         logout(request)
         response = Response(
             {
@@ -284,6 +292,7 @@ def api_logout(request):
 
 @csrf_exempt
 @api_view(["GET"])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def api_account_profile(request):
     """Endpoint DRF untuk cek status sesi & profil pengguna (whoami)."""
