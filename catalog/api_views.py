@@ -1,5 +1,6 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import status
+from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
@@ -16,7 +17,7 @@ from main.models import MerchantProduct
 
 
 @api_view(["GET"])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def product_list(request):
     # cuma produk yang available & stoknya masih ada (fungsi yang sama kayak di web)
@@ -29,7 +30,7 @@ def product_list(request):
 
 
 @api_view(["GET"])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def product_detail(request, product_id):
     product = get_object_or_404(MerchantProduct, pk=product_id)
@@ -42,7 +43,7 @@ def product_detail(request, product_id):
 
 
 @api_view(["GET", "POST"])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([IsLoggedInOrReadOnly])
 def review_list(request, product_id):
     product = get_object_or_404(MerchantProduct, pk=product_id)
@@ -69,7 +70,7 @@ def review_list(request, product_id):
 
 
 @api_view(["PATCH", "DELETE"])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([IsAuthenticated])
 def review_detail(request, review_id):
     # cuma bisa ubah/hapus review punya sendiri, punya orang lain jadi 404

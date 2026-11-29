@@ -5,6 +5,7 @@ from django.contrib.auth.models import User
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APITestCase
 
 from catalog.models import Review
@@ -105,7 +106,8 @@ class CatalogAPITest(APITestCase):
 
     def test_bikin_review_harus_login(self):
         response = self.client.post(self.review_url, self.payload)
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        # 401 = belum login (karena pakai TokenAuthentication)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertEqual(Review.objects.count(), 0)
 
     def test_bikin_review_berhasil(self):
@@ -137,6 +139,17 @@ class CatalogAPITest(APITestCase):
         client.force_login(self.consumer)
         response = client.post(self.review_url, self.payload)
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_bikin_review_pakai_token(self):
+        # flutter login pakai token (header "Authorization: Token ..."), bukan cookie
+        token = Token.objects.create(user=self.consumer)
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        detail = client.get(self.detail_url)
+        self.assertTrue(detail.data["can_review"])
+        response = client.post(self.review_url, self.payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data["is_mine"])
 
     def test_edit_dan_hapus_review_sendiri(self):
         review = Review.objects.create(
