@@ -1,6 +1,7 @@
-import base64
+﻿import base64
 import hmac
 import zlib
+
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
@@ -886,6 +887,26 @@ def merchant_location(request):
     return render(request, 'merchant_loc.html', context)
 
 #BUILDING CONSUMER PROFILE 
+
+@login_required(login_url="main:login")
+@require_GET
+def account_profile_view(request):
+    profile = get_consumer_profile(request.user)
+    return JsonResponse({
+        "status": True,
+        "user": {
+            "id": request.user.id,
+            "username": request.user.username,
+            "email": request.user.email,
+            "first_name": request.user.first_name,
+            "last_name": request.user.last_name,
+            "phone_number": profile.phone_number,
+            "total_orders_completed": profile.total_orders_completed,
+            "total_money_saved": str(profile.total_money_saved),
+            "total_co2_prevented": str(profile.total_co2_prevented),
+        }
+    })
+
 def get_consumer_profile(user):
     """Mengambil atau membuat profil statistik konsumen."""
     profile, _ = ConsumerProfile.objects.get_or_create(user=user)
@@ -978,3 +999,5 @@ def edit_profile_view(request): #mengedit profil dan mengubah password
 @never_cache
 def order_history_view(request):
     return redirect("main:order_list")
+
+
