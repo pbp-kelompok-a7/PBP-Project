@@ -163,7 +163,7 @@
                     <div class="rounded-xl border border-sb-gray overflow-hidden shadow-sm">
                         <!-- Header with sage green background -->
                         <div class="bg-sb-sage text-sb-dark font-bold text-sm px-5 py-3.5 border-b border-sb-gray">
-                            Order Details: {{ selected_order.claim_qr_code|default:selected_order.order_number|default:'—' }}
+                            Order Details: {% if selected_order %}{{ selected_order.claim_qr_code|default:selected_order.order_number|default:'—' }}{% else %}—{% endif %}
                         </div>
 
                         <!-- Body -->

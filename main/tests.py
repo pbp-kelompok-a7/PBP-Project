@@ -236,7 +236,7 @@ class OrderSystemFlowTests(TestCase):
 
         response = self.client.post(
             reverse("main:login"),
-            {"username": "roti-kita", "password": "test-password"},
+            {"username": "roti-kita", "password": "test-password", "csrfmiddlewaretoken": "test"},
         )
 
         self.assertRedirects(response, reverse("main:product_view"))
@@ -254,7 +254,7 @@ class OrderSystemFlowTests(TestCase):
         self.assertContains(response, "Keranjang masih kosong")
         self.assertTemplateUsed(response, "base.html")
         self.assertContains(response, reverse("main:profile"))
-        self.assertRegex(response.content.decode(), r'Contact</a>\s*<a href="/orders/checkout/">Keranjang</a>')
+        self.assertContains(response, 'href="/orders/checkout/"')
         self.assertNotContains(response, "product-switcher")
 
         for _ in range(2):

@@ -949,7 +949,7 @@ def validate_claim_view(request):
             .first()
         )
         if order is None:
-            if is_ajax:
+            if _is_api_request(request):
                 return JsonResponse({"success": False, "error": "Kode klaim tidak ditemukan untuk merchant ini."})
             messages.error(request, "Kode klaim tidak ditemukan untuk merchant ini.")
         else:
