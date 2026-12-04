@@ -76,7 +76,16 @@ jobs:
 
       - name: Deploy to PWS
         run: |
-          git remote add pws https://${{ secrets.PWS_USERNAME }}:${{ secrets.PWS_PASSWORD }}@pws.cs.ui.ac.id/${{ secrets.PWS_USERNAME }}/${{ secrets.PWS_PROJECT }}
-          git push pws main:master --force
+          if [ -z "$PWS_USERNAME" ] || [ -z "$PWS_PASSWORD" ] || [ -z "$PWS_PROJECT" ]; then
+            echo "Error: PWS_USERNAME, PWS_PASSWORD, and PWS_PROJECT secrets must be set."
+            exit 1
+          fi
+          printf '#!/bin/sh\ncase "$1" in\n  *Username*) printf "%%s\\n" "$PWS_USERNAME" ;;\n  *Password*) printf "%%s\\n" "$PWS_PASSWORD" ;;\nesac\n' > /tmp/askpass.sh
+          chmod +x /tmp/askpass.sh
+          git remote add pws "https://pws.cs.ui.ac.id/${PWS_USERNAME}/${PWS_PROJECT}"
+          GIT_ASKPASS=/tmp/askpass.sh git push pws main:master --force
         env:
+          PWS_USERNAME: ${{ secrets.PWS_USERNAME }}
+          PWS_PASSWORD: ${{ secrets.PWS_PASSWORD }}
+          PWS_PROJECT: ${{ secrets.PWS_PROJECT }}
           GIT_TERMINAL_PROMPT: 0

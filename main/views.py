@@ -1089,27 +1089,76 @@ def product_delete(request, product_id):
 
 # ================= DRF API FOR MERCHANT PRODUCTS =================
 
+
+def _require_merchant_api(request):
+    """Memastikan pemanggil API terautentikasi dan memiliki role Merchant."""
+    user = request.user
+    if not user or not user.is_authenticated:
+        return None, Response(
+            {
+                "status": False,
+                "message": "Autentikasi diperlukan. Silakan login kembali.",
+            },
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    if not is_merchant(user):
+        return None, Response(
+            {
+                "status": False,
+                "message": "Akses ditolak. Hanya akun Merchant yang diizinkan.",
+            },
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return user, None
+
+
+def _get_owned_merchant_product(request, product_id):
+    """Memastikan produk ada dan dimiliki oleh merchant yang sedang login."""
+    user, error_response = _require_merchant_api(request)
+    if error_response is not None:
+        return None, error_response
+
+    product = get_object_or_404(MerchantProduct, product_id=product_id)
+    if product.merchant_id != user.id:
+        return None, Response(
+            {
+                "status": False,
+                "message": "Anda tidak memiliki akses ke produk ini.",
+            },
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return product, None
+
+
+def _extract_request_data(request):
+    """Mengambil payload request dari DRF request.data, body JSON, atau POST form."""
+    data = request.data if hasattr(request, "data") else {}
+    if not data and request.body:
+        try:
+            data = json.loads(request.body)
+        except Exception:
+            data = {}
+    if not data and request.POST:
+        data = request.POST
+    return data
+
+
 @csrf_exempt
 @api_view(["GET"])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def api_merchant_product_list(request):
     """
-    Endpoint DRF untuk mengambil daftar produk merchant (JSON).
+    Endpoint DRF untuk mengambil daftar produk milik merchant yang login (JSON).
     Mendukung filter:
     - ?status=available|sold_out|inactive
     - ?q=keyword
-    - ?merchant_id=id_merchant (opsional jika tidak dalam session login)
     """
-    user = request.user
-    if user and user.is_authenticated and is_merchant(user):
-        products = MerchantProduct.objects.filter(merchant=user)
-    elif request.query_params.get("merchant_id"):
-        products = MerchantProduct.objects.filter(merchant_id=request.query_params.get("merchant_id"))
-    elif request.query_params.get("merchant_username"):
-        products = MerchantProduct.objects.filter(merchant__username=request.query_params.get("merchant_username"))
-    else:
-        products = MerchantProduct.objects.all()
+    user, error_response = _require_merchant_api(request)
+    if error_response is not None:
+        return error_response
+
+    products = MerchantProduct.objects.filter(merchant=user)
 
     status_filter = request.query_params.get("status")
     if status_filter and status_filter.lower() != "all":
@@ -1125,36 +1174,31 @@ def api_merchant_product_list(request):
 
 @csrf_exempt
 @api_view(["GET"])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def api_merchant_product_detail(request, product_id):
-    """Endpoint DRF untuk mendapatkan rincian produk tunggal merchant."""
-    product = get_object_or_404(MerchantProduct, product_id=product_id)
+    """Endpoint DRF untuk mendapatkan rincian produk tunggal milik merchant."""
+    product, error_response = _get_owned_merchant_product(request, product_id)
+    if error_response is not None:
+        return error_response
     serializer = MerchantProductSerializer(product, context={"request": request})
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 @csrf_exempt
 @api_view(["POST"])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def api_merchant_product_create(request):
     """
     Endpoint DRF untuk menambahkan produk makanan surplus baru dari aplikasi mobile.
     Menerima body berupa JSON atau multipart form data.
     """
-    data = request.data if hasattr(request, "data") else {}
-    if not data and request.body:
-        try:
-            data = json.loads(request.body)
-        except Exception:
-            data = {}
-    if not data and request.POST:
-        data = request.POST
+    user, error_response = _require_merchant_api(request)
+    if error_response is not None:
+        return error_response
 
-    user = request.user
-    if not (user and user.is_authenticated and is_merchant(user)):
-        user = User.objects.filter(profile__role=UserProfile.Role.MERCHANT).first() or User.objects.first()
+    data = _extract_request_data(request)
 
     name = str(data.get("product_name", "")).strip()
     if not name:
@@ -1239,22 +1283,17 @@ def api_merchant_product_create(request):
 
 @csrf_exempt
 @api_view(["POST", "PUT", "PATCH"])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def api_merchant_product_update(request, product_id):
     """
     Endpoint DRF untuk memperbarui rincian produk merchant dari aplikasi mobile.
     """
-    product = get_object_or_404(MerchantProduct, product_id=product_id)
+    product, error_response = _get_owned_merchant_product(request, product_id)
+    if error_response is not None:
+        return error_response
 
-    data = request.data if hasattr(request, "data") else {}
-    if not data and request.body:
-        try:
-            data = json.loads(request.body)
-        except Exception:
-            data = {}
-    if not data and request.POST:
-        data = request.POST
+    data = _extract_request_data(request)
 
     if "product_name" in data and str(data["product_name"]).strip():
         product.product_name = str(data["product_name"]).strip()
@@ -1320,13 +1359,15 @@ def api_merchant_product_update(request, product_id):
 
 @csrf_exempt
 @api_view(["POST", "DELETE"])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def api_merchant_product_delete(request, product_id):
     """
     Endpoint DRF untuk menghapus atau menonaktifkan produk merchant dari aplikasi mobile.
     """
-    product = get_object_or_404(MerchantProduct, product_id=product_id)
+    product, error_response = _get_owned_merchant_product(request, product_id)
+    if error_response is not None:
+        return error_response
     try:
         product.delete()
         return Response(

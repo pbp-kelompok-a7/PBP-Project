@@ -657,3 +657,183 @@ class ConsumerPasswordChangeTests(TestCase):
             self.user.check_password("OldPassword123!")
         )
 
+
+class MerchantProductApiPermissionTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from rest_framework.authtoken.models import Token
+
+        cls.merchant_a = User.objects.create_user(
+            username="merchant_api_a", password="test-password",
+        )
+        cls.merchant_a.profile.role = UserProfile.Role.MERCHANT
+        cls.merchant_a.profile.save(update_fields=("role",))
+        cls.token_a = Token.objects.create(user=cls.merchant_a).key
+
+        cls.merchant_b = User.objects.create_user(
+            username="merchant_api_b", password="test-password",
+        )
+        cls.merchant_b.profile.role = UserProfile.Role.MERCHANT
+        cls.merchant_b.profile.save(update_fields=("role",))
+        cls.token_b = Token.objects.create(user=cls.merchant_b).key
+
+        cls.consumer = User.objects.create_user(
+            username="consumer_api", password="test-password",
+        )
+        cls.consumer_token = Token.objects.create(user=cls.consumer).key
+
+        cls.admin = User.objects.create_superuser(
+            username="admin_api", password="test-password", email="admin_api@example.test",
+        )
+        cls.admin_token = Token.objects.create(user=cls.admin).key
+
+        now = timezone.now()
+        cls.product_a = MerchantProduct.objects.create(
+            merchant=cls.merchant_a,
+            product_name="Bread A",
+            product_stock=5,
+            product_status=MerchantProduct.Status.AVAILABLE,
+            real_price=Decimal("25000"),
+            discount_rate=Decimal("20"),
+            start_pickup=now + timedelta(hours=1),
+            end_pickup=now + timedelta(hours=3),
+        )
+        cls.product_b = MerchantProduct.objects.create(
+            merchant=cls.merchant_b,
+            product_name="Bread B",
+            product_stock=3,
+            product_status=MerchantProduct.Status.AVAILABLE,
+            real_price=Decimal("30000"),
+            discount_rate=Decimal("50"),
+            start_pickup=now + timedelta(hours=1),
+            end_pickup=now + timedelta(hours=3),
+        )
+
+    def _auth_header(self, token):
+        return {"HTTP_AUTHORIZATION": f"Token {token}"}
+
+    def test_unauthenticated_requests_return_401(self):
+        self.assertEqual(
+            self.client.get(reverse("main:api_merchant_product_list")).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("main:api_merchant_product_create"),
+                data={"product_name": "Guest Bread", "real_price": "10000"},
+                content_type="application/json",
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("main:api_merchant_product_update", args=(self.product_a.pk,)),
+                data={"product_name": "Hacked"},
+                content_type="application/json",
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("main:api_merchant_product_delete", args=(self.product_a.pk,)),
+            ).status_code,
+            401,
+        )
+
+    def test_non_merchant_roles_return_403(self):
+        for token in (self.consumer_token, self.admin_token):
+            headers = self._auth_header(token)
+            self.assertEqual(
+                self.client.get(reverse("main:api_merchant_product_list"), **headers).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(
+                    reverse("main:api_merchant_product_create"),
+                    data={"product_name": "Forbidden Bread", "real_price": "10000"},
+                    content_type="application/json",
+                    **headers,
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.get(
+                    reverse("main:api_merchant_product_detail", args=(self.product_a.pk,)),
+                    **headers,
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(
+                    reverse("main:api_merchant_product_delete", args=(self.product_a.pk,)),
+                    **headers,
+                ).status_code,
+                403,
+            )
+
+    def test_merchant_only_sees_and_modifies_own_products_with_token(self):
+        headers_a = self._auth_header(self.token_a)
+
+        list_res = self.client.get(reverse("main:api_merchant_product_list"), **headers_a)
+        self.assertEqual(list_res.status_code, 200)
+        names = [item["product_name"] for item in list_res.json()]
+        self.assertEqual(names, ["Bread A"])
+
+        # Merchant A cannot access or modify Merchant B's product
+        self.assertEqual(
+            self.client.get(
+                reverse("main:api_merchant_product_detail", args=(self.product_b.pk,)),
+                **headers_a,
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("main:api_merchant_product_update", args=(self.product_b.pk,)),
+                data={"product_name": "Stolen"},
+                content_type="application/json",
+                **headers_a,
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("main:api_merchant_product_delete", args=(self.product_b.pk,)),
+                **headers_a,
+            ).status_code,
+            403,
+        )
+
+        # Merchant A can create, update, and delete own product
+        create_res = self.client.post(
+            reverse("main:api_merchant_product_create"),
+            data={
+                "product_name": "Croissant A",
+                "product_stock": 4,
+                "product_status": "available",
+                "real_price": "20000",
+                "discount_rate": "50",
+            },
+            content_type="application/json",
+            **headers_a,
+        )
+        self.assertEqual(create_res.status_code, 201)
+        created_id = create_res.json()["data"]["product_id"]
+
+        update_res = self.client.post(
+            reverse("main:api_merchant_product_update", args=(created_id,)),
+            data={"product_name": "Croissant A Updated"},
+            content_type="application/json",
+            **headers_a,
+        )
+        self.assertEqual(update_res.status_code, 200)
+        self.assertEqual(update_res.json()["data"]["product_name"], "Croissant A Updated")
+
+        delete_res = self.client.post(
+            reverse("main:api_merchant_product_delete", args=(created_id,)),
+            **headers_a,
+        )
+        self.assertEqual(delete_res.status_code, 200)
+        self.assertFalse(MerchantProduct.objects.filter(pk=created_id).exists())
+
+
