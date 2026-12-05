@@ -1,8 +1,16 @@
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .decorators import is_merchant
-from .models import ConsumerProfile, UserProfile, MerchantLocationIntegrator, MerchantProduct
+from .models import (
+    ConsumerProfile,
+    MerchantLocationIntegrator,
+    MerchantProduct,
+    OrderSystem,
+    UserProfile,
+)
 
 
 def get_user_role(user):
@@ -166,3 +174,123 @@ class MerchantProductSerializer(serializers.ModelSerializer):
         except Exception:
             return ""
 
+
+class ConsumerProfileSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source="user.username", read_only=True)
+    email = serializers.EmailField(source="user.email", read_only=True)
+
+    class Meta:
+        model = ConsumerProfile
+        fields = (
+            "username",
+            "email",
+            "phone_number",
+            "total_orders_completed",
+            "total_money_saved",
+            "total_co2_prevented",
+        )
+
+
+class ConsumerProfileUpdateSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150, required=False)
+    phone_number = serializers.CharField(
+        max_length=20,
+        required=False,
+        allow_blank=True,
+    )
+    old_password = serializers.CharField(
+        required=False,
+        write_only=True,
+        trim_whitespace=False,
+    )
+    new_password = serializers.CharField(
+        required=False,
+        write_only=True,
+        trim_whitespace=False,
+    )
+    confirm_password = serializers.CharField(
+        required=False,
+        write_only=True,
+        trim_whitespace=False,
+    )
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        password_fields = ("old_password", "new_password", "confirm_password")
+        has_password_change = any(attrs.get(field) for field in password_fields)
+
+        if (
+            not any(field in attrs for field in ("username", "phone_number"))
+            and not has_password_change
+        ):
+            raise serializers.ValidationError(
+                "Kirim data profil atau data kata sandi yang ingin diubah."
+            )
+
+        username = attrs.get("username")
+        if (
+            username is not None
+            and User.objects.filter(username__iexact=username)
+            .exclude(pk=user.pk)
+            .exists()
+        ):
+            raise serializers.ValidationError({"username": "Username sudah digunakan."})
+
+        if "phone_number" in attrs:
+            phone = attrs["phone_number"].strip().replace(" ", "").replace("-", "")
+            if phone.startswith("+62"):
+                phone = phone[3:]
+            elif phone.startswith("62"):
+                phone = phone[2:]
+            elif phone.startswith("0"):
+                phone = phone[1:]
+            if phone and (not phone.isdigit() or not 9 <= len(phone) <= 13):
+                raise serializers.ValidationError({
+                    "phone_number": "Nomor setelah +62 harus terdiri dari 9 sampai 13 digit angka."
+                })
+            attrs["phone_number"] = f"+62{phone}" if phone else ""
+
+        if has_password_change:
+            missing = [field for field in password_fields if not attrs.get(field)]
+            if missing:
+                raise serializers.ValidationError({
+                    field: "Wajib diisi untuk mengubah kata sandi."
+                    for field in missing
+                })
+            if not user.check_password(attrs["old_password"]):
+                raise serializers.ValidationError({
+                    "old_password": "Kata sandi lama tidak sesuai."
+                })
+            if attrs["new_password"] != attrs["confirm_password"]:
+                raise serializers.ValidationError({
+                    "confirm_password": "Konfirmasi kata sandi tidak cocok."
+                })
+            try:
+                validate_password(attrs["new_password"], user=user)
+            except DjangoValidationError as error:
+                raise serializers.ValidationError({
+                    "new_password": list(error.messages)
+                }) from error
+
+        return attrs
+
+
+class ConsumerOrderSerializer(serializers.ModelSerializer):
+    order_number = serializers.CharField(read_only=True)
+    product_name = serializers.CharField(source="product.product_name", read_only=True)
+    merchant_name = serializers.CharField(source="product.merchant_name", read_only=True)
+
+    class Meta:
+        model = OrderSystem
+        fields = (
+            "id",
+            "order_number",
+            "product_name",
+            "merchant_name",
+            "quantity",
+            "unit_price",
+            "total_price",
+            "payment_status",
+            "pickup_deadline",
+            "created_at",
+        )
