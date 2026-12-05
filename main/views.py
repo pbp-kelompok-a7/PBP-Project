@@ -38,7 +38,7 @@ from rest_framework import status
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from catalog.permissions import CsrfExemptSessionAuthentication
 
@@ -51,6 +51,9 @@ from .serializers import (
     MerchantLocationSerializer,
     DailyDealSerializer,
     MerchantProductSerializer,
+    ConsumerOrderSerializer,
+    ConsumerProfileSerializer,
+    ConsumerProfileUpdateSerializer,
 )
 
 from django.views.decorators.http import (
@@ -148,6 +151,13 @@ def _is_api_request(request):
         or request.path.startswith("/api/")
         or request.headers.get("X-Requested-With") == "XMLHttpRequest"
     )
+
+
+class IsConsumerProfileUser(BasePermission):
+    message = "Endpoint ini hanya tersedia untuk akun konsumen."
+
+    def has_permission(self, request, view):
+        return _is_consumer(request.user)
 
 
 # ================= API AUTH (DRF) =================
@@ -364,17 +374,42 @@ def login_user(request):
     return render(request, "login.html", {"form": form})
 
 
+@never_cache
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsConsumerProfileUser])
+def consumer_profile_api(request):
+    profile = get_consumer_profile(request.user)
+    completed_orders = OrderSystem.objects.filter(
+        consumer=request.user,
+        payment_status=OrderSystem.PaymentStatus.COMPLETED,
+    ).select_related("product")
+
+    total_saved = Decimal("0.00")
+    for order in completed_orders:
+        total_saved += max(
+            order.product.real_price - order.unit_price,
+            Decimal("0.00"),
+        ) * order.quantity
+
+    profile.total_orders_completed = completed_orders.count()
+    profile.total_money_saved = total_saved
+    profile.save(update_fields=("total_orders_completed", "total_money_saved"))
+    return Response({"profile": ConsumerProfileSerializer(profile).data})
+
+
 @login_required(login_url="main:login")
 @never_cache
-def profile(request):
-    user_profile = UserProfile.objects.filter(
-        user=request.user
-    ).first()
-
+def _profile_page(request):
+    user_profile = UserProfile.objects.filter(user=request.user).first()
     if user_profile and user_profile.role == UserProfile.Role.CONSUMER:
         return consumer_dashboard_view(request)
-
     return render(request, "profile.html")
+
+
+def profile(request):
+    if _is_api_request(request):
+        return consumer_profile_api(request)
+    return _profile_page(request)
 
 
 @csrf_exempt
@@ -1465,9 +1500,52 @@ def consumer_dashboard_view(request): #memastikan pengguna boleh masuk
     return render(request, "consumer_dashboard_view.html", context)
 
 #EDIT CONSUMER PROFILE
+@never_cache
+@never_cache
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsConsumerProfileUser])
+@transaction.atomic
+def consumer_profile_update_api(request):
+    profile = get_consumer_profile(request.user)
+    serializer = ConsumerProfileUpdateSerializer(
+        data=request.data,
+        context={"request": request},
+    )
+    if not serializer.is_valid():
+        return Response(
+            {"success": False, "errors": serializer.errors},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    data = serializer.validated_data
+    user_fields = []
+    if "username" in data:
+        request.user.username = data["username"]
+        user_fields.append("username")
+    if "new_password" in data:
+        request.user.set_password(data["new_password"])
+        user_fields.append("password")
+    if user_fields:
+        request.user.save(update_fields=user_fields)
+
+    if "phone_number" in data:
+        profile.phone_number = data["phone_number"]
+        profile.save(update_fields=("phone_number",))
+
+    if "new_password" in data:
+        return Response({"success": True, "message": "Kata sandi berhasil diperbarui."})
+
+    profile.refresh_from_db()
+    return Response({
+        "success": True,
+        "message": "Profil berhasil diperbarui.",
+        "profile": ConsumerProfileSerializer(profile).data,
+    })
+
+
 @login_required(login_url="main:login")
 @never_cache
-def edit_profile_view(request): #mengedit profil dan mengubah password
+def _edit_profile_page(request): #mengedit profil dan mengubah password
     user_profile = UserProfile.objects.filter(user=request.user).first()
     if not user_profile or user_profile.role != UserProfile.Role.CONSUMER:
         messages.error(request, "Halaman ini khusus konsumen.")
@@ -1502,6 +1580,12 @@ def edit_profile_view(request): #mengedit profil dan mengubah password
         "profile_form": profile_form,
         "password_form": password_form,
     })
+
+
+def edit_profile_view(request):
+    if _is_api_request(request):
+        return consumer_profile_update_api(request)
+    return _edit_profile_page(request)
 
 ## Merchant-locations
 @require_GET
@@ -1630,7 +1714,23 @@ def landing_daily_deals(request):
     return Response(_get_top_daily_deals())
 
 #CONSUMER PROFILE ORDER HISTORY
+@never_cache
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsConsumerProfileUser])
+def consumer_orders_api(request):
+    orders = OrderSystem.objects.filter(
+        consumer=request.user,
+    ).select_related("product", "product__merchant")
+    return Response({"orders": ConsumerOrderSerializer(orders, many=True).data})
+
+
 @login_required(login_url="main:login")
 @never_cache
-def order_history_view(request):
+def _order_history_page(request):
     return redirect("main:order_list")
+
+
+def order_history_view(request):
+    if _is_api_request(request):
+        return consumer_orders_api(request)
+    return _order_history_page(request)
