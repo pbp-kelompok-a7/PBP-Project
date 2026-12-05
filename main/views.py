@@ -30,7 +30,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.db.models import Q, ProtectedError
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -1545,6 +1545,7 @@ def consumer_profile_update_api(request):
 
 @login_required(login_url="main:login")
 @never_cache
+@csrf_protect
 def _edit_profile_page(request): #mengedit profil dan mengubah password
     user_profile = UserProfile.objects.filter(user=request.user).first()
     if not user_profile or user_profile.role != UserProfile.Role.CONSUMER:
@@ -1582,6 +1583,7 @@ def _edit_profile_page(request): #mengedit profil dan mengubah password
     })
 
 
+@csrf_exempt
 def edit_profile_view(request):
     if _is_api_request(request):
         return consumer_profile_update_api(request)
