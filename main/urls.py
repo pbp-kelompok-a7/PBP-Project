@@ -130,4 +130,13 @@ urlpatterns = [
     ),
 
     path("api/merchants/locations/", views.get_merchant_locations_json, name="get_merchant_locations_json"),
+
+    # Dedicated DRF API for Order System
+    path("api/v1/orders/checkout/", views.api_order_checkout, name="api_order_checkout"),
+    path("api/v1/orders/payment/<int:pk>/", views.api_order_payment, name="api_order_payment"),
+    path("api/v1/orders/payment/<int:pk>/status/", views.api_order_payment_status, name="api_order_payment_status"),
+    path("api/v1/orders/simulator-bayar/", views.api_simulator_bayar, name="api_simulator_bayar"),
+    path("api/v1/orders/merchant/", views.api_merchant_orders, name="api_merchant_orders"),
+    path("api/v1/orders/merchant/validate/", views.api_merchant_validate_claim, name="api_merchant_validate_claim"),
+    path("api/v1/orders/merchant/withdraw/", views.api_merchant_withdraw, name="api_merchant_withdraw"),
 ]

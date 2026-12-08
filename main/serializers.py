@@ -279,6 +279,8 @@ class ConsumerOrderSerializer(serializers.ModelSerializer):
     order_number = serializers.CharField(read_only=True)
     product_name = serializers.CharField(source="product.product_name", read_only=True)
     merchant_name = serializers.CharField(source="product.merchant_name", read_only=True)
+    address = serializers.CharField(source="product.pickup_address", read_only=True)
+    photo_url = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderSystem
@@ -287,10 +289,24 @@ class ConsumerOrderSerializer(serializers.ModelSerializer):
             "order_number",
             "product_name",
             "merchant_name",
+            "address",
+            "photo_url",
             "quantity",
             "unit_price",
             "total_price",
             "payment_status",
+            "payment_qr_id",
+            "claim_qr_code",
             "pickup_deadline",
             "created_at",
         )
+
+    def get_photo_url(self, obj):
+        try:
+            url = obj.product.photo_url
+            request = self.context.get("request")
+            if url and url.startswith("/") and request is not None:
+                return request.build_absolute_uri(url)
+            return url or ""
+        except Exception:
+            return ""

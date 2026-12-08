@@ -1723,7 +1723,7 @@ def consumer_orders_api(request):
     orders = OrderSystem.objects.filter(
         consumer=request.user,
     ).select_related("product", "product__merchant")
-    return Response({"orders": ConsumerOrderSerializer(orders, many=True).data})
+    return Response({"orders": ConsumerOrderSerializer(orders, many=True, context={"request": request}).data})
 
 
 @login_required(login_url="main:login")
@@ -1736,3 +1736,382 @@ def order_history_view(request):
     if _is_api_request(request):
         return consumer_orders_api(request)
     return _order_history_page(request)
+
+
+# ================= DRF API FOR ORDER SYSTEM =================
+
+
+def _require_order_role(request, check_fn, role_name):
+    user = request.user
+    if not user or not user.is_authenticated:
+        return None, Response(
+            {"status": False, "message": "Autentikasi diperlukan. Silakan login kembali."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    if not check_fn(user):
+        return None, Response(
+            {"status": False, "message": f"Akses ditolak. Khusus akun {role_name}."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return user, None
+
+
+def _serialize_payment_payload(orders, request):
+    context = _payment_context(orders)
+    token = signing.dumps(_payment_data(orders), salt=PAYMENT_QR_SALT, compress=True)
+    return {
+        "order_id": orders[0].pk,
+        "order_number": orders[0].order_number,
+        "payment_reference": context["payment_reference"],
+        "payment_status": context["payment_status"],
+        "payment_status_label": context["payment_status_label"],
+        "total": int(round(context["payment_total"])),
+        "payment_deadline": context["payment_deadline"].isoformat() if context["payment_deadline"] else None,
+        "payment_qr_image": "data:image/png;base64," + base64.b64encode(_payment_png(token)).decode(),
+        "items": [
+            {
+                "id": item.pk,
+                "order_number": item.order_number,
+                "product_id": item.product_id,
+                "product_name": item.product.product_name,
+                "merchant_name": item.product.merchant_name,
+                "quantity": item.quantity,
+                "unit_price": int(round(item.unit_price)),
+                "total_price": int(round(item.total_price)),
+            }
+            for item in orders
+        ],
+    }
+
+
+@csrf_exempt
+@api_view(["POST"])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([AllowAny])
+def api_order_checkout(request):
+    user, err = _require_order_role(request, _is_consumer, "Consumer")
+    if err is not None:
+        return err
+
+    data = _extract_request_data(request)
+    raw_items = data.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        pid = data.get("product_id")
+        qty = data.get("quantity", 1)
+        if pid:
+            raw_items = [{"product_id": pid, "quantity": qty}]
+        else:
+            return Response(
+                {"status": False, "message": "Pilih minimal satu produk untuk checkout."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    quantities = {}
+    try:
+        for entry in raw_items:
+            pid = str(entry.get("product_id", "")).strip()
+            qty = int(entry.get("quantity", 0))
+            if not pid or qty < 1 or qty > 10:
+                raise ValueError
+            quantities[pid] = quantities.get(pid, 0) + qty
+        if any(q < 1 or q > 10 for q in quantities.values()):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        return Response(
+            {"status": False, "message": "Jumlah pesanan harus antara 1 sampai 10 per produk."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    with transaction.atomic():
+        products = list(
+            MerchantProduct.objects.select_for_update()
+            .filter(pk__in=quantities)
+            .order_by("pk")
+        )
+        if len(products) != len(quantities) or any(
+            p.product_status != MerchantProduct.Status.AVAILABLE
+            or p.product_stock < quantities[p.pk]
+            or p.end_pickup <= timezone.now() + timedelta(minutes=15)
+            for p in products
+        ):
+            return Response(
+                {"status": False, "message": "Stok atau jadwal pickup berubah. Periksa kembali keranjang."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payment_id = generate_payment_qr_id()
+        orders = []
+        for index, product in enumerate(products, 1):
+            quantity = quantities[product.pk]
+            orders.append(
+                OrderSystem.objects.create(
+                    consumer=user,
+                    product=product,
+                    quantity=quantity,
+                    unit_price=product.discount_price,
+                    total_price=product.discount_price * quantity,
+                    payment_qr_id=f"{payment_id}-{index:03d}",
+                    pickup_deadline=product.end_pickup,
+                )
+            )
+            product.product_stock -= quantity
+            if product.product_stock == 0:
+                product.product_status = MerchantProduct.Status.SOLD_OUT
+            product.save(update_fields=("product_stock", "product_status"))
+
+    return Response(
+        {"status": True, "message": "Pesanan dibuat.", **_serialize_payment_payload(orders, request)},
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@csrf_exempt
+@api_view(["GET"])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([AllowAny])
+def api_order_payment(request, pk):
+    user, err = _require_order_role(request, _is_consumer, "Consumer")
+    if err is not None:
+        return err
+
+    with transaction.atomic():
+        orders = _payment_orders(_get_consumer_order(user, pk))
+    return Response({"status": True, **_serialize_payment_payload(orders, request)})
+
+
+@csrf_exempt
+@api_view(["GET"])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([AllowAny])
+def api_order_payment_status(request, pk):
+    user, err = _require_order_role(request, _is_consumer, "Consumer")
+    if err is not None:
+        return err
+
+    with transaction.atomic():
+        context = _payment_context(_payment_orders(_get_consumer_order(user, pk)))
+    return Response({
+        "status": context["payment_status"],
+        "status_label": context["payment_status_label"],
+    })
+
+
+@csrf_exempt
+@api_view(["POST"])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([AllowAny])
+def api_simulator_bayar(request):
+    user, err = _require_order_role(request, _is_admin, "Admin")
+    if err is not None:
+        return err
+
+    data = _extract_request_data(request)
+    action = str(data.get("action", "scan")).strip().lower()
+    upload = request.FILES.get("payment_proof")
+
+    try:
+        if action == "scan":
+            if upload is None:
+                raise ValidationError("Pilih gambar SisaBayarQR terlebih dahulu.")
+            token = _read_payment_qr(upload)
+        elif action == "confirm":
+            token = data.get("payment_token")
+            if not token and upload is not None:
+                token = _read_payment_qr(upload)
+            if not token:
+                raise ValidationError("Unggah dan verifikasi SisaBayarQR sebelum konfirmasi.")
+        else:
+            raise ValidationError("Aksi pembayaran tidak valid.")
+
+        payload = signing.loads(token, salt=PAYMENT_QR_SALT)
+        with transaction.atomic():
+            first = OrderSystem.objects.filter(
+                payment_qr_id=payload["items"][0][0],
+                consumer_id=payload["consumer"],
+            ).first()
+            if first is None:
+                raise ValidationError("Pesanan pada QR tidak ditemukan.")
+            orders = _payment_orders(first)
+            if payload != _payment_data(orders):
+                raise ValidationError("QR tidak cocok dengan rincian atau total pembayaran.")
+            if any(item.payment_status != OrderSystem.PaymentStatus.PENDING for item in orders):
+                return Response(
+                    {"status": False, "message": "Pembayaran sudah diproses atau waktu pembayaran habis."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if action == "scan":
+                orders[0].payment_proof.save(upload.name, upload, save=True)
+            else:
+                if upload is not None:
+                    orders[0].payment_proof.save(upload.name, upload, save=True)
+                claimed_merchants = set()
+                for item in orders:
+                    merchant_id = item.product.merchant_id
+                    item.mark_paid(create_claim_qr=merchant_id not in claimed_merchants)
+                    claimed_merchants.add(merchant_id)
+
+        context = _payment_context(orders)
+        return Response({
+            "status": True,
+            "message": (
+                "Pembayaran berhasil. QR klaim tersedia pada Pesanan Saya."
+                if action == "confirm"
+                else "SisaBayarQR valid. Periksa rincian sebelum konfirmasi."
+            ),
+            "payment_token": token,
+            "order_number": orders[0].order_number,
+            "payment_status": context["payment_status"],
+            "payment_status_label": context["payment_status_label"],
+            "total": int(round(context["payment_total"])),
+            "items": [
+                {
+                    "product_name": item.product.product_name,
+                    "quantity": item.quantity,
+                    "total_price": int(round(item.total_price)),
+                }
+                for item in orders
+            ],
+        })
+    except (ValidationError, signing.BadSignature, KeyError, IndexError, TypeError, OSError) as error:
+        message = (
+            "; ".join(error.messages)
+            if isinstance(error, ValidationError)
+            else "SisaBayarQR tidak valid. Silakan unggah ulang."
+        )
+        return Response({"status": False, "message": message}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@csrf_exempt
+@api_view(["GET"])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([AllowAny])
+def api_merchant_orders(request):
+    user, err = _require_order_role(request, _is_merchant, "Merchant")
+    if err is not None:
+        return err
+
+    orders = OrderSystem.objects.filter(product__merchant=user).select_related("consumer", "product")
+    for current in list(orders.filter(payment_status=OrderSystem.PaymentStatus.PAID)):
+        if current.is_pickup_expired:
+            with transaction.atomic():
+                locked = OrderSystem.objects.select_for_update().get(pk=current.pk)
+                _expire_locked_order(locked)
+
+    wallet, _ = MerchantWallet.objects.get_or_create(merchant=user)
+
+    def _serialize_merchant_order(o):
+        return {
+            "id": o.pk,
+            "order_number": o.order_number,
+            "buyer_name": o.consumer.get_full_name() or o.consumer.username,
+            "product_name": o.product.product_name,
+            "quantity": o.quantity,
+            "total_price": int(round(o.total_price)),
+            "payment_status": o.payment_status,
+            "claim_qr_code": o.claim_qr_code,
+            "pickup_deadline": o.pickup_deadline.isoformat() if o.pickup_deadline else None,
+            "created_at": o.created_at.isoformat() if o.created_at else None,
+        }
+
+    incoming = [_serialize_merchant_order(o) for o in orders.filter(payment_status=OrderSystem.PaymentStatus.PAID)]
+    history = [_serialize_merchant_order(o) for o in orders.filter(payment_status=OrderSystem.PaymentStatus.COMPLETED)]
+    return Response({
+        "status": True,
+        "balance": int(round(wallet.balance)),
+        "incoming_orders": incoming,
+        "history_orders": history,
+    })
+
+
+@csrf_exempt
+@api_view(["GET", "POST"])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([AllowAny])
+def api_merchant_validate_claim(request):
+    user, err = _require_order_role(request, _is_merchant, "Merchant")
+    if err is not None:
+        return err
+
+    data = _extract_request_data(request) if request.method == "POST" else request.query_params
+    code = str(data.get("claim_qr_code") or data.get("code") or "").strip().upper()
+    action = str(data.get("action", "")).strip().lower() if request.method == "POST" else "check"
+
+    if not code:
+        return Response({"status": False, "message": "Masukkan kode klaim."}, status=status.HTTP_400_BAD_REQUEST)
+
+    order = (
+        OrderSystem.objects.select_related("consumer", "product")
+        .filter(claim_qr_code=code, product__merchant=user)
+        .first()
+    )
+    if order is None:
+        return Response(
+            {"status": False, "message": "Kode klaim tidak ditemukan untuk merchant ini."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    with transaction.atomic():
+        claim_orders = _store_claim_orders(order, lock=True)
+        for item in claim_orders:
+            _expire_locked_order(item)
+        ready_orders = [i for i in claim_orders if i.payment_status == OrderSystem.PaymentStatus.PAID]
+
+        if action == "confirm":
+            if not ready_orders:
+                return Response(
+                    {"status": False, "message": "Kode ini sudah digunakan atau belum dibayar."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            total = sum((item.total_price for item in ready_orders), Decimal("0"))
+            for item in ready_orders:
+                item.payment_status = OrderSystem.PaymentStatus.COMPLETED
+                item.save(update_fields=("payment_status",))
+            wallet, _ = MerchantWallet.objects.select_for_update().get_or_create(merchant=user)
+            wallet.balance = F("balance") + total
+            wallet.save(update_fields=("balance", "updated_at"))
+            return Response({
+                "status": True,
+                "message": "QR valid. Pesanan selesai dan saldo merchant diperbarui.",
+                "claim_code": code,
+            })
+
+    return Response({
+        "status": True,
+        "claim_code": code,
+        "can_claim": bool(ready_orders),
+        "buyer_name": order.consumer.get_full_name() or order.consumer.username,
+        "total_price": int(round(sum((i.total_price for i in ready_orders), Decimal("0")))),
+        "items": [
+            {
+                "product_name": i.product.product_name,
+                "quantity": i.quantity,
+                "total_price": int(round(i.total_price)),
+            }
+            for i in claim_orders
+        ],
+    })
+
+
+@csrf_exempt
+@api_view(["POST"])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([AllowAny])
+def api_merchant_withdraw(request):
+    user, err = _require_order_role(request, _is_merchant, "Merchant")
+    if err is not None:
+        return err
+
+    with transaction.atomic():
+        wallet, _ = MerchantWallet.objects.select_for_update().get_or_create(merchant=user)
+        amount = wallet.balance
+        if amount <= 0:
+            return Response({"status": False, "message": "Tidak ada saldo yang dapat dicairkan."}, status=status.HTTP_400_BAD_REQUEST)
+        wallet.balance = Decimal("0")
+        wallet.save(update_fields=("balance", "updated_at"))
+
+    return Response({
+        "status": True,
+        "message": f"Pencairan {_rupiah(amount)} berhasil diproses.",
+        "balance": 0,
+    })
