@@ -1762,7 +1762,7 @@ def _serialize_payment_payload(orders, request):
     return {
         "order_id": orders[0].pk,
         "order_number": orders[0].order_number,
-        "payment_reference": context["payment_reference"],
+        "payment_reference": context.get("payment_reference") or _checkout_reference(orders[0].payment_qr_id),
         "payment_status": context["payment_status"],
         "payment_status_label": context["payment_status_label"],
         "total": int(round(context["payment_total"])),
