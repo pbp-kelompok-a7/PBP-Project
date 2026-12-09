@@ -210,7 +210,7 @@ def api_login(request):
             "token": token.key,
             "username": user.username,
             "role": role,
-            "user": UserSerializer(user).data,
+            "user": UserSerializer(user, context={"request": request}).data,
         }
         response = Response(response_data, status=status.HTTP_200_OK)
         response.set_cookie(
@@ -256,7 +256,7 @@ def api_register(request):
                 "token": token.key,
                 "username": user.username,
                 "role": "consumer",
-                "user": UserSerializer(user).data,
+                "user": UserSerializer(user, context={"request": request}).data,
             },
             status=status.HTTP_201_CREATED,
         )
@@ -324,20 +324,15 @@ def api_account_profile(request):
                 },
                 status=status.HTTP_401_UNAUTHORIZED,
             )
-        if not (_is_consumer(request.user) or _is_merchant(request.user)):
-            return Response(
-                {
-                    "success": False,
-                    "message": "This endpoint is only available for consumer or merchant accounts.",
-                },
-                status=status.HTTP_403_FORBIDDEN,
-            )
         return _perform_profile_update(request)
 
     if request.user.is_authenticated:
         role = get_user_role(request.user)
         profile = _sync_account_profile(request.user)
-        profile_data = ConsumerProfileSerializer(profile).data
+        profile_data = ConsumerProfileSerializer(
+            profile,
+            context={"request": request},
+        ).data
         return Response(
             {
                 "status": True,
@@ -345,9 +340,10 @@ def api_account_profile(request):
                 "role": role,
                 "username": request.user.username,
                 "phone_number": profile.phone_number,
+                "profile_photo_url": profile_data.get("profile_photo_url", ""),
                 "total_orders_completed": profile.total_orders_completed,
                 "profile": profile_data,
-                "user": UserSerializer(request.user).data,
+                "user": UserSerializer(request.user, context={"request": request}).data,
             },
             status=status.HTTP_200_OK,
         )
@@ -413,7 +409,9 @@ def login_user(request):
 @permission_classes([IsAuthenticated, IsConsumerOrMerchantProfileUser])
 def consumer_profile_api(request):
     profile = _sync_account_profile(request.user)
-    return Response({"profile": ConsumerProfileSerializer(profile).data})
+    return Response({
+        "profile": ConsumerProfileSerializer(profile, context={"request": request}).data
+    })
 
 
 @login_required(login_url="main:login")
@@ -1506,12 +1504,44 @@ def _sync_account_profile(user):
     return profile
 
 
+ALLOWED_PROFILE_PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024
+
+
 @transaction.atomic
 def _perform_profile_update(request):
     profile = get_consumer_profile(request.user)
+    uploaded_photo = request.FILES.get("profile_photo")
+    if uploaded_photo is not None:
+        if uploaded_photo.size > MAX_PROFILE_PHOTO_BYTES:
+            return Response(
+                {
+                    "success": False,
+                    "message": "Profile photo must be 5 MB or smaller.",
+                    "errors": {"profile_photo": ["Profile photo must be 5 MB or smaller."]},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        from pathlib import Path
+        ext = Path(getattr(uploaded_photo, "name", "")).suffix.lower()
+        if ext and ext not in ALLOWED_PROFILE_PHOTO_EXTENSIONS:
+            return Response(
+                {
+                    "success": False,
+                    "message": "Profile photo must be JPG, PNG, WebP, or HEIC.",
+                    "errors": {"profile_photo": ["Profile photo must be JPG, PNG, WebP, or HEIC."]},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    payload_data = {
+        key: value
+        for key, value in request.data.items()
+        if key != "profile_photo"
+    }
     serializer = ConsumerProfileUpdateSerializer(
-        data=request.data,
-        context={"request": request},
+        data=payload_data,
+        context={"request": request, "has_photo_upload": uploaded_photo is not None},
     )
     if not serializer.is_valid():
         return Response(
@@ -1532,9 +1562,24 @@ def _perform_profile_update(request):
         if "new_password" in data and getattr(request, "session", None) is not None:
             update_session_auth_hash(request, request.user)
 
+    profile_fields = []
     if "phone_number" in data:
         profile.phone_number = data["phone_number"]
-        profile.save(update_fields=("phone_number",))
+        profile_fields.append("phone_number")
+
+    if uploaded_photo is not None:
+        if profile.profile_photo:
+            profile.profile_photo.delete(save=False)
+        profile.profile_photo = uploaded_photo
+        profile_fields.append("profile_photo")
+    elif data.get("remove_profile_photo"):
+        if profile.profile_photo:
+            profile.profile_photo.delete(save=False)
+        profile.profile_photo = None
+        profile_fields.append("profile_photo")
+
+    if profile_fields:
+        profile.save(update_fields=profile_fields)
 
     if "new_password" in data:
         return Response({"success": True, "message": "Password updated successfully."})
@@ -1543,7 +1588,8 @@ def _perform_profile_update(request):
     return Response({
         "success": True,
         "message": "Profile updated successfully.",
-        "profile": ConsumerProfileSerializer(profile).data,
+        "profile": ConsumerProfileSerializer(profile, context={"request": request}).data,
+        "user": UserSerializer(request.user, context={"request": request}).data,
     })
 
 #LOGIN CONSUMER PROFILE
@@ -2205,6 +2251,9 @@ def api_merchant_validate_claim(request):
     return Response({
         "status": True,
         "claim_code": code,
+        "order_number": order.order_number,
+        "payment_status": order.payment_status,
+        "pickup_deadline": order.pickup_deadline.isoformat() if order.pickup_deadline else None,
         "can_claim": bool(ready_orders),
         "buyer_name": order.consumer.get_full_name() or order.consumer.username,
         "total_price": int(round(sum((i.total_price for i in ready_orders), Decimal("0")))),

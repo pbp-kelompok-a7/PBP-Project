@@ -967,7 +967,7 @@ class MerchantProfileApiTests(TestCase):
         self.merchant.refresh_from_db()
         self.assertTrue(self.merchant.check_password("NewMerchantPass456!"))
 
-    def test_profile_update_rejects_unauthenticated_and_admin(self):
+    def test_profile_update_rejects_unauthenticated_and_allows_admin_profile_photo(self):
         unauth_res = self.client.post(
             reverse("main:account_profile"),
             data={"username": "guest_hack"},
@@ -976,13 +976,58 @@ class MerchantProfileApiTests(TestCase):
         )
         self.assertEqual(unauth_res.status_code, 401)
 
-        admin_res = self.client.post(
-            reverse("main:account_profile"),
-            data={"username": "admin_renamed"},
-            content_type="application/json",
-            **self._auth_headers(self.admin_token),
-        )
-        self.assertEqual(admin_res.status_code, 403)
+        with TemporaryDirectory() as media_dir, override_settings(MEDIA_ROOT=media_dir):
+            png_bytes = base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+            )
+            admin_photo = SimpleUploadedFile(
+                "admin_avatar.png",
+                png_bytes,
+                content_type="image/png",
+            )
+            admin_res = self.client.post(
+                reverse("main:account_profile"),
+                data={"username": "admin_profile_api", "profile_photo": admin_photo},
+                **self._auth_headers(self.admin_token),
+            )
+            self.assertEqual(admin_res.status_code, 200)
+            body = admin_res.json()
+            self.assertTrue(body["success"])
+            self.assertIn("/media/profile_photos/", body["profile"]["profile_photo_url"])
+            self.assertIn("/media/profile_photos/", body["user"]["profile_photo_url"])
+
+            # Consumer & Merchant can upload, replace, and remove profile photos too
+            merchant_photo = SimpleUploadedFile(
+                "merchant_avatar.heic",
+                png_bytes,
+                content_type="image/heic",
+            )
+            merchant_res = self.client.post(
+                reverse("main:account_profile"),
+                data={"profile_photo": merchant_photo},
+                **self._auth_headers(self.merchant_token),
+            )
+            self.assertEqual(merchant_res.status_code, 200)
+            self.assertTrue(merchant_res.json()["profile"]["profile_photo_url"].endswith(".heic"))
+
+            # Remove profile photo
+            remove_res = self.client.post(
+                reverse("main:account_profile"),
+                data={"remove_profile_photo": True},
+                content_type="application/json",
+                **self._auth_headers(self.merchant_token),
+            )
+            self.assertEqual(remove_res.status_code, 200)
+            self.assertEqual(remove_res.json()["profile"]["profile_photo_url"], "")
+
+            # Reject unsupported extension
+            bad_file = SimpleUploadedFile("bad.txt", b"hello", content_type="text/plain")
+            bad_res = self.client.post(
+                reverse("main:account_profile"),
+                data={"profile_photo": bad_file},
+                **self._auth_headers(self.merchant_token),
+            )
+            self.assertEqual(bad_res.status_code, 400)
 
 
 class LandingAndLocationApiTests(TestCase):
@@ -1133,6 +1178,48 @@ class RegisterPasswordValidationApiTests(TestCase):
         )
         self.assertEqual(valid_res.status_code, 201)
         self.assertTrue(User.objects.filter(username="strong_pwd_user").exists())
+
+    def test_merchant_validate_claim_api_returns_order_number_and_pickup_deadline(self):
+        from rest_framework.authtoken.models import Token
+
+        merchant = User.objects.create_user(username="m_claim_api", password="test-password")
+        merchant.profile.role = UserProfile.Role.MERCHANT
+        merchant.profile.save(update_fields=("role",))
+        token = Token.objects.create(user=merchant).key
+        consumer = User.objects.create_user(username="c_claim_api", password="test-password")
+        now = timezone.now()
+        product = MerchantProduct.objects.create(
+            merchant=merchant,
+            product_name="Bagel Box",
+            product_stock=3,
+            product_status=MerchantProduct.Status.AVAILABLE,
+            real_price=Decimal("30000"),
+            discount_rate=Decimal("50"),
+            start_pickup=now + timedelta(hours=1),
+            end_pickup=now + timedelta(hours=3),
+        )
+        order = OrderSystem.objects.create(
+            consumer=consumer,
+            product=product,
+            quantity=1,
+            unit_price=Decimal("15000"),
+            total_price=Decimal("15000"),
+            payment_status=OrderSystem.PaymentStatus.PAID,
+            claim_qr_code="SBQR-META1234",
+            pickup_deadline=product.end_pickup,
+        )
+
+        res = self.client.get(
+            reverse("main:api_merchant_validate_claim"),
+            {"code": order.claim_qr_code},
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["order_number"], order.order_number)
+        self.assertEqual(body["payment_status"], "paid")
+        self.assertTrue(body["pickup_deadline"])
+        self.assertTrue(body["can_claim"])
 
 
 

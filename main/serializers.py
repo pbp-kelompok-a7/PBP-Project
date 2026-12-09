@@ -27,8 +27,21 @@ def get_user_role(user):
     return "consumer"
 
 
+def _build_profile_photo_url(profile, request=None):
+    if profile is None:
+        return ""
+    try:
+        url = profile.profile_photo_url
+        if url and url.startswith("/") and request is not None:
+            return request.build_absolute_uri(url)
+        return url or ""
+    except Exception:
+        return ""
+
+
 class UserSerializer(serializers.ModelSerializer):
     role = serializers.SerializerMethodField()
+    profile_photo_url = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -39,12 +52,17 @@ class UserSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "role",
+            "profile_photo_url",
             "is_staff",
             "is_superuser",
         ]
 
     def get_role(self, obj):
         return get_user_role(obj)
+
+    def get_profile_photo_url(self, obj):
+        profile = ConsumerProfile.objects.filter(user=obj).first()
+        return _build_profile_photo_url(profile, self.context.get("request"))
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -232,6 +250,7 @@ class MerchantProductSerializer(serializers.ModelSerializer):
 class ConsumerProfileSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="user.username", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)
+    profile_photo_url = serializers.SerializerMethodField()
 
     class Meta:
         model = ConsumerProfile
@@ -239,10 +258,14 @@ class ConsumerProfileSerializer(serializers.ModelSerializer):
             "username",
             "email",
             "phone_number",
+            "profile_photo_url",
             "total_orders_completed",
             "total_money_saved",
             "total_co2_prevented",
         )
+
+    def get_profile_photo_url(self, obj):
+        return _build_profile_photo_url(obj, self.context.get("request"))
 
 
 class ConsumerProfileUpdateSerializer(serializers.Serializer):
@@ -252,6 +275,7 @@ class ConsumerProfileUpdateSerializer(serializers.Serializer):
         required=False,
         allow_blank=True,
     )
+    remove_profile_photo = serializers.BooleanField(required=False, default=False)
     old_password = serializers.CharField(
         required=False,
         write_only=True,
@@ -270,15 +294,19 @@ class ConsumerProfileUpdateSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         user = self.context["request"].user
+        has_photo_upload = bool(self.context.get("has_photo_upload"))
+        remove_photo = bool(attrs.get("remove_profile_photo"))
         password_fields = ("old_password", "new_password", "confirm_password")
         has_password_change = any(attrs.get(field) for field in password_fields)
 
         if (
             not any(field in attrs for field in ("username", "phone_number"))
             and not has_password_change
+            and not has_photo_upload
+            and not remove_photo
         ):
             raise serializers.ValidationError(
-                "Kirim data profil atau data kata sandi yang ingin diubah."
+                "Please provide profile details, a profile photo, or password fields to update."
             )
 
         username = attrs.get("username")

@@ -338,6 +338,11 @@ class ConsumerProfile(models.Model):
         max_length=20,
         blank=True,
     )
+    profile_photo = models.FileField(
+        upload_to="profile_photos/",
+        null=True,
+        blank=True,
+    )
     total_orders_completed = models.PositiveIntegerField(default=0)
     total_money_saved = models.DecimalField(
         max_digits=12,
@@ -349,6 +354,15 @@ class ConsumerProfile(models.Model):
         decimal_places=2,
         default=0,
     )
+
+    @property
+    def profile_photo_url(self):
+        if self.profile_photo:
+            try:
+                return self.profile_photo.url
+            except Exception:
+                return ""
+        return ""
 
     def __str__(self):
         return f"Consumer Profile - {self.user.username}"
