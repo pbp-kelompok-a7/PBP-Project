@@ -1093,5 +1093,48 @@ class LandingAndLocationApiTests(TestCase):
         self.assertEqual(detail_res.json()["name_merchant"], "Roti Baru")
 
 
+class RegisterPasswordValidationApiTests(TestCase):
+    def test_api_register_rejects_short_and_weak_passwords_and_accepts_strong(self):
+        short_res = self.client.post(
+            reverse("main:api_register"),
+            data={
+                "username": "short_pwd_user",
+                "password": "abc",
+                "password_confirm": "abc",
+            },
+            content_type="application/json",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(short_res.status_code, 400)
+        self.assertFalse(User.objects.filter(username="short_pwd_user").exists())
+
+        numeric_res = self.client.post(
+            reverse("main:api_register"),
+            data={
+                "username": "numeric_pwd_user",
+                "password": "12345678",
+                "password_confirm": "12345678",
+            },
+            content_type="application/json",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(numeric_res.status_code, 400)
+        self.assertFalse(User.objects.filter(username="numeric_pwd_user").exists())
+
+        valid_res = self.client.post(
+            reverse("main:api_register"),
+            data={
+                "username": "strong_pwd_user",
+                "password": "EcoHero2026!",
+                "password_confirm": "EcoHero2026!",
+            },
+            content_type="application/json",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(valid_res.status_code, 201)
+        self.assertTrue(User.objects.filter(username="strong_pwd_user").exists())
+
+
+
 
 

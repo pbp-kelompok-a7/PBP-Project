@@ -61,10 +61,24 @@ class RegisterSerializer(serializers.Serializer):
         return value
 
     def validate(self, data):
-        pwd = data.get("password")
+        pwd = data.get("password") or ""
         pwd_confirm = data.get("password_confirm")
+        if len(pwd) < 8:
+            raise serializers.ValidationError({
+                "password": "Password must be at least 8 characters long."
+            })
         if pwd_confirm and pwd != pwd_confirm:
             raise serializers.ValidationError({"password_confirm": "Password confirmation does not match."})
+        temp_user = User(
+            username=data.get("username", ""),
+            email=data.get("email", ""),
+        )
+        try:
+            validate_password(pwd, user=temp_user)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({
+                "password": list(error.messages)
+            }) from error
         return data
 
     def create(self, validated_data):
