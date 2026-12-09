@@ -308,12 +308,23 @@ class ConsumerOrderSerializer(serializers.ModelSerializer):
             return ""
         try:
             import base64
+            import zlib
             from io import BytesIO
             import qrcode
             img = qrcode.make(obj.claim_qr_code, box_size=8, border=2)
             buf = BytesIO()
             img.save(buf, format="PNG")
-            return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+            raw = buf.getvalue()
+            payload = b"SisaBijakClaim\x00" + obj.claim_qr_code.encode("utf-8")
+            chunk = (
+                len(payload).to_bytes(4, "big")
+                + b"tEXt"
+                + payload
+                + (zlib.crc32(b"tEXt" + payload) & 0xFFFFFFFF).to_bytes(4, "big")
+            )
+            if len(raw) > 12:
+                raw = raw[:-12] + chunk + raw[-12:]
+            return "data:image/png;base64," + base64.b64encode(raw).decode()
         except Exception:
             return ""
 

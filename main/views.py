@@ -2047,8 +2047,26 @@ def api_merchant_validate_claim(request):
     code = str(data.get("claim_qr_code") or data.get("code") or "").strip().upper()
     action = str(data.get("action", "")).strip().lower() if request.method == "POST" else "check"
 
+    upload = request.FILES.get("claim_qr_image")
+    if not code and upload is not None:
+        import re
+        raw_bytes = upload.read()
+        marker = b"SisaBijakClaim\x00"
+        idx = raw_bytes.find(marker)
+        if idx != -1:
+            start = idx + len(marker)
+            end = raw_bytes.find(b"\x00", start)
+            candidate = raw_bytes[start:start + 32] if end == -1 else raw_bytes[start:end]
+            m = re.search(rb"SBQR-[A-Z0-9-]+", candidate.upper())
+            if m:
+                code = m.group(0).decode("ascii")
+        if not code:
+            m = re.search(r"SBQR-[A-Za-z0-9-]+", getattr(upload, "name", ""))
+            if m:
+                code = m.group(0).upper()
+
     if not code:
-        return Response({"status": False, "message": "Enter a claim code."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"status": False, "message": "Enter a claim code or upload a valid Claim QR image."}, status=status.HTTP_400_BAD_REQUEST)
 
     order = (
         OrderSystem.objects.select_related("consumer", "product")
