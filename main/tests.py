@@ -837,3 +837,152 @@ class MerchantProductApiPermissionTests(TestCase):
         self.assertFalse(MerchantProduct.objects.filter(pk=created_id).exists())
 
 
+class MerchantProfileApiTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from rest_framework.authtoken.models import Token
+
+        cls.merchant = User.objects.create_user(
+            username="merchant_profile_api",
+            password="OldPassword123!",
+            email="merchant@example.test",
+        )
+        cls.merchant.profile.role = UserProfile.Role.MERCHANT
+        cls.merchant.profile.save(update_fields=("role",))
+        cls.merchant_token = Token.objects.create(user=cls.merchant).key
+
+        cls.consumer = User.objects.create_user(
+            username="buyer_profile_api",
+            password="OldPassword123!",
+        )
+        cls.admin = User.objects.create_superuser(
+            username="admin_profile_api",
+            password="OldPassword123!",
+            email="admin@example.test",
+        )
+        cls.admin_token = Token.objects.create(user=cls.admin).key
+
+        now = timezone.now()
+        cls.product = MerchantProduct.objects.create(
+            merchant=cls.merchant,
+            product_name="Sourdough Box",
+            product_stock=5,
+            product_status=MerchantProduct.Status.AVAILABLE,
+            real_price=Decimal("40000"),
+            discount_rate=Decimal("50"),
+            start_pickup=now + timedelta(hours=1),
+            end_pickup=now + timedelta(hours=3),
+        )
+        OrderSystem.objects.create(
+            consumer=cls.consumer,
+            product=cls.product,
+            quantity=1,
+            unit_price=Decimal("20000"),
+            total_price=Decimal("20000"),
+            payment_status=OrderSystem.PaymentStatus.COMPLETED,
+            pickup_deadline=cls.product.end_pickup,
+        )
+        OrderSystem.objects.create(
+            consumer=cls.consumer,
+            product=cls.product,
+            quantity=2,
+            unit_price=Decimal("20000"),
+            total_price=Decimal("40000"),
+            payment_status=OrderSystem.PaymentStatus.COMPLETED,
+            pickup_deadline=cls.product.end_pickup,
+        )
+        # Paid (not completed) should not be counted in total_orders_completed
+        OrderSystem.objects.create(
+            consumer=cls.consumer,
+            product=cls.product,
+            quantity=1,
+            unit_price=Decimal("20000"),
+            total_price=Decimal("20000"),
+            payment_status=OrderSystem.PaymentStatus.PAID,
+            pickup_deadline=cls.product.end_pickup,
+        )
+
+    def _auth_headers(self, token):
+        return {
+            "HTTP_AUTHORIZATION": f"Token {token}",
+            "HTTP_ACCEPT": "application/json",
+        }
+
+    def test_merchant_account_profile_returns_phone_and_completed_orders(self):
+        headers = self._auth_headers(self.merchant_token)
+        response = self.client.get(reverse("main:account_profile"), **headers)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["role"], "merchant")
+        self.assertEqual(body["total_orders_completed"], 2)
+        self.assertEqual(body["profile"]["username"], "merchant_profile_api")
+        self.assertEqual(body["profile"]["total_orders_completed"], 2)
+        self.assertEqual(body["profile"]["phone_number"], "")
+
+    def test_merchant_can_update_profile_and_password_via_account_profile_and_edit_profile(self):
+        headers = self._auth_headers(self.merchant_token)
+
+        # 1. Update via POST /account-profile/
+        update_res = self.client.post(
+            reverse("main:account_profile"),
+            data={"username": "merchant_renamed", "phone_number": "8123456789"},
+            content_type="application/json",
+            **headers,
+        )
+        self.assertEqual(update_res.status_code, 200)
+        update_body = update_res.json()
+        self.assertTrue(update_body["success"])
+        self.assertEqual(update_body["profile"]["username"], "merchant_renamed")
+        self.assertEqual(update_body["profile"]["phone_number"], "+628123456789")
+        self.assertEqual(update_body["profile"]["total_orders_completed"], 2)
+
+        # Verify GET /account-profile/ reflects updated phone & username
+        get_res = self.client.get(reverse("main:account_profile"), **headers)
+        self.assertEqual(get_res.status_code, 200)
+        self.assertEqual(get_res.json()["profile"]["phone_number"], "+628123456789")
+        self.assertEqual(get_res.json()["profile"]["username"], "merchant_renamed")
+
+        # 2. Update via POST /consumer/edit-profile/ (no longer 403 for Merchant)
+        compat_res = self.client.post(
+            reverse("main:edit_profile"),
+            data={"username": "merchant_renamed", "phone_number": "8129999888"},
+            content_type="application/json",
+            **headers,
+        )
+        self.assertEqual(compat_res.status_code, 200)
+        self.assertEqual(compat_res.json()["profile"]["phone_number"], "+628129999888")
+
+        # 3. Change password via POST /account-profile/
+        pwd_res = self.client.post(
+            reverse("main:account_profile"),
+            data={
+                "old_password": "OldPassword123!",
+                "new_password": "NewMerchantPass456!",
+                "confirm_password": "NewMerchantPass456!",
+            },
+            content_type="application/json",
+            **headers,
+        )
+        self.assertEqual(pwd_res.status_code, 200)
+        self.merchant.refresh_from_db()
+        self.assertTrue(self.merchant.check_password("NewMerchantPass456!"))
+
+    def test_profile_update_rejects_unauthenticated_and_admin(self):
+        unauth_res = self.client.post(
+            reverse("main:account_profile"),
+            data={"username": "guest_hack"},
+            content_type="application/json",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(unauth_res.status_code, 401)
+
+        admin_res = self.client.post(
+            reverse("main:account_profile"),
+            data={"username": "admin_renamed"},
+            content_type="application/json",
+            **self._auth_headers(self.admin_token),
+        )
+        self.assertEqual(admin_res.status_code, 403)
+
+
+

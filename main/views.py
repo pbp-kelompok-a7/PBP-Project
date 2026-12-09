@@ -147,6 +147,7 @@ def _is_api_request(request):
     return (
         "application/json" in content_type
         or "application/json" in accept
+        or bool(request.headers.get("Authorization"))
         or request.path.startswith("/auth/")
         or request.path.startswith("/api/")
         or request.headers.get("X-Requested-With") == "XMLHttpRequest"
@@ -158,6 +159,13 @@ class IsConsumerProfileUser(BasePermission):
 
     def has_permission(self, request, view):
         return _is_consumer(request.user)
+
+
+class IsConsumerOrMerchantProfileUser(BasePermission):
+    message = "This endpoint is only available for consumer or merchant accounts."
+
+    def has_permission(self, request, view):
+        return _is_consumer(request.user) or _is_merchant(request.user)
 
 
 # ================= API AUTH (DRF) =================
@@ -301,19 +309,44 @@ def api_logout(request):
 
 
 @csrf_exempt
-@api_view(["GET"])
+@never_cache
+@api_view(["GET", "POST", "PUT", "PATCH"])
 @authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([AllowAny])
 def api_account_profile(request):
-    """Endpoint DRF untuk cek status sesi & profil pengguna (whoami)."""
+    """Endpoint DRF untuk cek status sesi, profil akun (Consumer/Merchant/Admin), dan pembaruan profil."""
+    if request.method in ("POST", "PUT", "PATCH"):
+        if not request.user.is_authenticated:
+            return Response(
+                {
+                    "success": False,
+                    "message": "Authentication is required. Please sign in again.",
+                },
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        if not (_is_consumer(request.user) or _is_merchant(request.user)):
+            return Response(
+                {
+                    "success": False,
+                    "message": "This endpoint is only available for consumer or merchant accounts.",
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return _perform_profile_update(request)
+
     if request.user.is_authenticated:
         role = get_user_role(request.user)
+        profile = _sync_account_profile(request.user)
+        profile_data = ConsumerProfileSerializer(profile).data
         return Response(
             {
                 "status": True,
                 "is_authenticated": True,
                 "role": role,
                 "username": request.user.username,
+                "phone_number": profile.phone_number,
+                "total_orders_completed": profile.total_orders_completed,
+                "profile": profile_data,
                 "user": UserSerializer(request.user).data,
             },
             status=status.HTTP_200_OK,
@@ -376,24 +409,10 @@ def login_user(request):
 
 @never_cache
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, IsConsumerProfileUser])
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([IsAuthenticated, IsConsumerOrMerchantProfileUser])
 def consumer_profile_api(request):
-    profile = get_consumer_profile(request.user)
-    completed_orders = OrderSystem.objects.filter(
-        consumer=request.user,
-        payment_status=OrderSystem.PaymentStatus.COMPLETED,
-    ).select_related("product")
-
-    total_saved = Decimal("0.00")
-    for order in completed_orders:
-        total_saved += max(
-            order.product.real_price - order.unit_price,
-            Decimal("0.00"),
-        ) * order.quantity
-
-    profile.total_orders_completed = completed_orders.count()
-    profile.total_money_saved = total_saved
-    profile.save(update_fields=("total_orders_completed", "total_money_saved"))
+    profile = _sync_account_profile(request.user)
     return Response({"profile": ConsumerProfileSerializer(profile).data})
 
 
@@ -1452,9 +1471,80 @@ def merchant_location(request):
 
 #BUILDING CONSUMER PROFILE 
 def get_consumer_profile(user):
-    """Mengambil atau membuat profil statistik konsumen."""
+    """Mengambil atau membuat profil statistik akun."""
     profile, _ = ConsumerProfile.objects.get_or_create(user=user)
     return profile
+
+
+def _sync_account_profile(user):
+    """Menyinkronkan jumlah pesanan selesai (dan penghematan untuk consumer) pada profil akun."""
+    profile = get_consumer_profile(user)
+    if _is_merchant(user):
+        completed_count = OrderSystem.objects.filter(
+            product__merchant=user,
+            payment_status=OrderSystem.PaymentStatus.COMPLETED,
+        ).count()
+        if profile.total_orders_completed != completed_count:
+            profile.total_orders_completed = completed_count
+            profile.save(update_fields=("total_orders_completed",))
+    elif _is_consumer(user):
+        completed_orders = OrderSystem.objects.filter(
+            consumer=user,
+            payment_status=OrderSystem.PaymentStatus.COMPLETED,
+        ).select_related("product")
+
+        total_saved = Decimal("0.00")
+        for order in completed_orders:
+            total_saved += max(
+                order.product.real_price - order.unit_price,
+                Decimal("0.00"),
+            ) * order.quantity
+
+        profile.total_orders_completed = completed_orders.count()
+        profile.total_money_saved = total_saved
+        profile.save(update_fields=("total_orders_completed", "total_money_saved"))
+    return profile
+
+
+@transaction.atomic
+def _perform_profile_update(request):
+    profile = get_consumer_profile(request.user)
+    serializer = ConsumerProfileUpdateSerializer(
+        data=request.data,
+        context={"request": request},
+    )
+    if not serializer.is_valid():
+        return Response(
+            {"success": False, "errors": serializer.errors},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    data = serializer.validated_data
+    user_fields = []
+    if "username" in data:
+        request.user.username = data["username"]
+        user_fields.append("username")
+    if "new_password" in data:
+        request.user.set_password(data["new_password"])
+        user_fields.append("password")
+    if user_fields:
+        request.user.save(update_fields=user_fields)
+        if "new_password" in data and getattr(request, "session", None) is not None:
+            update_session_auth_hash(request, request.user)
+
+    if "phone_number" in data:
+        profile.phone_number = data["phone_number"]
+        profile.save(update_fields=("phone_number",))
+
+    if "new_password" in data:
+        return Response({"success": True, "message": "Password updated successfully."})
+
+    profile = _sync_account_profile(request.user)
+    return Response({
+        "success": True,
+        "message": "Profile updated successfully.",
+        "profile": ConsumerProfileSerializer(profile).data,
+    })
 
 #LOGIN CONSUMER PROFILE
 @login_required(login_url="main:login")
@@ -1501,46 +1591,11 @@ def consumer_dashboard_view(request): #memastikan pengguna boleh masuk
 
 #EDIT CONSUMER PROFILE
 @never_cache
-@never_cache
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsConsumerProfileUser])
-@transaction.atomic
+@authentication_classes([TokenAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([IsAuthenticated, IsConsumerOrMerchantProfileUser])
 def consumer_profile_update_api(request):
-    profile = get_consumer_profile(request.user)
-    serializer = ConsumerProfileUpdateSerializer(
-        data=request.data,
-        context={"request": request},
-    )
-    if not serializer.is_valid():
-        return Response(
-            {"success": False, "errors": serializer.errors},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    data = serializer.validated_data
-    user_fields = []
-    if "username" in data:
-        request.user.username = data["username"]
-        user_fields.append("username")
-    if "new_password" in data:
-        request.user.set_password(data["new_password"])
-        user_fields.append("password")
-    if user_fields:
-        request.user.save(update_fields=user_fields)
-
-    if "phone_number" in data:
-        profile.phone_number = data["phone_number"]
-        profile.save(update_fields=("phone_number",))
-
-    if "new_password" in data:
-        return Response({"success": True, "message": "Password updated successfully."})
-
-    profile.refresh_from_db()
-    return Response({
-        "success": True,
-        "message": "Profile updated successfully.",
-        "profile": ConsumerProfileSerializer(profile).data,
-    })
+    return _perform_profile_update(request)
 
 
 @login_required(login_url="main:login")
