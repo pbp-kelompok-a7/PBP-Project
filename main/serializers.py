@@ -311,9 +311,19 @@ class ConsumerOrderSerializer(serializers.ModelSerializer):
             import zlib
             from io import BytesIO
             import qrcode
-            img = qrcode.make(obj.claim_qr_code, box_size=8, border=2)
+            try:
+                from qrcode.image.pure import PyPNGImage
+            except ImportError:
+                PyPNGImage = None
+
+            qr = qrcode.QRCode(box_size=8, border=2)
+            qr.add_data(obj.claim_qr_code)
+            qr.make(fit=True)
             buf = BytesIO()
-            img.save(buf, format="PNG")
+            if PyPNGImage is not None:
+                qr.make_image(image_factory=PyPNGImage).save(buf)
+            else:
+                qr.make_image().save(buf, format="PNG")
             raw = buf.getvalue()
             payload = b"SisaBijakClaim\x00" + obj.claim_qr_code.encode("utf-8")
             chunk = (
