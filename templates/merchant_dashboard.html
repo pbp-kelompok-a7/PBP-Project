@@ -362,9 +362,9 @@
                         }
 
                         if (!detectedCode) {
-                            statusTitle.textContent = 'GAGAL MEMINDAI';
+                            statusTitle.textContent = 'SCAN FAILED';
                             statusDesc.textContent = 'QR Code tidak terdeteksi';
-                            errorBox.textContent = 'Tidak dapat mendeteksi kode QR pada gambar ini. Pastikan gambar jelas atau unggah gambar QR Claim konsumen.';
+                            errorBox.textContent = 'Could not detect a QR code in this image. Make sure it is clear or upload the consumer claim QR image.';
                             errorBox.classList.remove('hidden');
                             btnRetry.classList.remove('hidden');
                             return;
@@ -402,16 +402,16 @@
                                     btnRetry.classList.remove('hidden');
                                 }
                             } else {
-                                statusTitle.textContent = 'VALIDASI GAGAL';
+                                statusTitle.textContent = 'VALIDATION FAILED';
                                 statusDesc.textContent = detectedCode;
-                                errorBox.textContent = data.error || 'Kode klaim tidak ditemukan untuk merchant ini.';
+                                errorBox.textContent = data.error || 'Claim code not found for this merchant.';
                                 errorBox.classList.remove('hidden');
                                 btnRetry.classList.remove('hidden');
                             }
                         } catch (err) {
                             statusTitle.textContent = 'ERROR';
                             statusDesc.textContent = 'Koneksi bermasalah';
-                            errorBox.textContent = 'Gagal menghubungi server. Silakan coba lagi.';
+                            errorBox.textContent = 'Could not reach the server. Please try again.';
                             errorBox.classList.remove('hidden');
                             btnRetry.classList.remove('hidden');
                         }
@@ -455,7 +455,7 @@
                     } else {
                         btnClaim.disabled = false;
                         btnClaim.textContent = 'Claim';
-                        errorBox.textContent = data.error || 'Gagal memproses klaim.';
+                        errorBox.textContent = data.error || 'Could not process the claim.';
                         errorBox.classList.remove('hidden');
                     }
                 } catch (err) {

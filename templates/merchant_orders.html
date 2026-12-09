@@ -300,7 +300,7 @@
                                 </div>
                                 <p class="text-sm font-medium text-sb-dark mb-1">Belum ada pesanan yang dipilih</p>
                                 <p class="text-xs text-sb-muted max-w-xs mx-auto">
-                                    Silakan masukkan kode klaim yang valid atau upload QR Claim konsumen untuk memuat informasi produk terkait.
+                                    Enter a valid claim code or upload the consumer's Claim QR to load the related product information.
                                 </p>
                             </div>
 
@@ -524,7 +524,7 @@
             } else {
                 hideOrderDetails();
                 if (errorMessage) {
-                    errorMessage.textContent = `Kode klaim "${cleanCode}" tidak ditemukan untuk pesanan masuk merchant ini.`;
+                    errorMessage.textContent = `Claim code "${cleanCode}" was not found for this merchant's incoming orders.`;
                     errorMessage.classList.remove('hidden');
                 }
             }
@@ -706,10 +706,10 @@
                         }
 
                         if (!detectedCode) {
-                            if (ordersStatusTitle) ordersStatusTitle.textContent = 'GAGAL MEMINDAI';
+                            if (ordersStatusTitle) ordersStatusTitle.textContent = 'SCAN FAILED';
                             if (ordersStatusDesc) ordersStatusDesc.textContent = 'QR Code tidak terdeteksi';
                             if (ordersErrorBox) {
-                                ordersErrorBox.textContent = 'Tidak dapat mendeteksi kode QR pada gambar ini. Pastikan gambar jelas atau unggah gambar QR Claim konsumen.';
+                                ordersErrorBox.textContent = 'Could not detect a QR code in this image. Make sure it is clear or upload the consumer claim QR image.';
                                 ordersErrorBox.classList.remove('hidden');
                             }
                             if (ordersBtnRetry) ordersBtnRetry.classList.remove('hidden');
@@ -750,10 +750,10 @@
                                     if (ordersBtnRetry) ordersBtnRetry.classList.remove('hidden');
                                 }
                             } else {
-                                if (ordersStatusTitle) ordersStatusTitle.textContent = 'VALIDASI GAGAL';
+                                if (ordersStatusTitle) ordersStatusTitle.textContent = 'VALIDATION FAILED';
                                 if (ordersStatusDesc) ordersStatusDesc.textContent = detectedCode;
                                 if (ordersErrorBox) {
-                                    ordersErrorBox.textContent = data.error || 'Kode klaim tidak ditemukan untuk merchant ini.';
+                                    ordersErrorBox.textContent = data.error || 'Claim code not found for this merchant.';
                                     ordersErrorBox.classList.remove('hidden');
                                 }
                                 if (ordersBtnRetry) ordersBtnRetry.classList.remove('hidden');
@@ -762,7 +762,7 @@
                             if (ordersStatusTitle) ordersStatusTitle.textContent = 'ERROR';
                             if (ordersStatusDesc) ordersStatusDesc.textContent = 'Koneksi bermasalah';
                             if (ordersErrorBox) {
-                                ordersErrorBox.textContent = 'Gagal menghubungi server. Silakan coba lagi.';
+                                ordersErrorBox.textContent = 'Could not reach the server. Please try again.';
                                 ordersErrorBox.classList.remove('hidden');
                             }
                             if (ordersBtnRetry) ordersBtnRetry.classList.remove('hidden');
@@ -810,7 +810,7 @@
                         ordersBtnClaim.disabled = false;
                         ordersBtnClaim.textContent = 'Claim';
                         if (ordersErrorBox) {
-                            ordersErrorBox.textContent = data.error || 'Gagal memproses klaim.';
+                            ordersErrorBox.textContent = data.error || 'Could not process the claim.';
                             ordersErrorBox.classList.remove('hidden');
                         }
                     }

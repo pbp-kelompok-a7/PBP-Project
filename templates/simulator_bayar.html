@@ -3,8 +3,8 @@
 
 {% block order_content %}
 <section class="page-heading">
-    <h1>Simulator Pembayaran</h1>
-    <p>Khusus admin. Unggah file PNG SisaBayarQR asli hasil unduhan untuk memeriksa dan mengonfirmasi pembayaran.</p>
+    <h1>Payment Simulator</h1>
+    <p>Admin only. Upload the original downloaded SisaBayarQR PNG file to review and confirm payment.</p>
 </section>
 <div class="simulator-layout">
     <form method="post" enctype="multipart/form-data" class="panel simulator-upload-card">
@@ -15,12 +15,12 @@
             <strong>Pilih PNG SisaBayarQR hasil unduhan</strong>
             <span>File PNG asli dari halaman pembayaran, maksimal 5 MB. Screenshot atau foto tidak didukung.</span>
         </label>
-        <span class="file-name" id="payment-file-name">Belum ada file dipilih</span>
+        <span class="file-name" id="payment-file-name">No file selected</span>
         <button class="primary-button" id="scan-payment" type="submit">Periksa SisaBayarQR</button>
     </form>
     <section class="panel simulator-result-card">
         {% if order %}
-            <h2>Rincian Pembayaran</h2>
+            <h2>Payment Details</h2>
             <dl class="detail-list">
                 <div><dt>Pembeli</dt><dd>{{ order.consumer.get_full_name|default:order.consumer.username }}</dd></div>
                 {% for item in payment_orders %}
@@ -34,13 +34,13 @@
                     {% csrf_token %}
                     <input type="hidden" name="action" value="confirm">
                     <input type="hidden" name="payment_token" value="{{ payment_token }}">
-                    <button class="primary-button" type="submit">Konfirmasi Pembayaran</button>
+                    <button class="primary-button" type="submit">Confirm Payment</button>
                 </form>
             {% endif %}
         {% else %}
             <div class="empty-state compact-empty">
-                <h2>Belum ada QR yang diverifikasi</h2>
-                <p>Rincian pembayaran muncul setelah SisaBayarQR berhasil dikenali.</p>
+                <h2>No verified QR yet</h2>
+                <p>Payment details appear after SisaBayarQR has been recognized.</p>
             </div>
         {% endif %}
     </section>

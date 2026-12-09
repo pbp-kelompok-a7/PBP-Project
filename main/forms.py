@@ -33,7 +33,7 @@ class MerchantProductForm(forms.ModelForm):
         end_pickup = cleaned_data.get("end_pickup")
 
         if start_pickup and end_pickup and end_pickup <= start_pickup:
-            self.add_error("end_pickup", "Waktu selesai pickup harus setelah waktu mulai pickup.")
+            self.add_error("end_pickup", "The pickup end time must be after the pickup start time.")
 
         return cleaned_data
 

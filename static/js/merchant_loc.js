@@ -232,7 +232,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (btnMyLocation) {
         btnMyLocation.addEventListener('click', () => {
             if (!navigator.geolocation) {
-                alert('Browser tidak mendukung Geolocation.');
+                alert('Your browser does not support geolocation.');
                 return;
             }
             navigator.geolocation.getCurrentPosition(
@@ -248,14 +248,14 @@ document.addEventListener('DOMContentLoaded', function () {
                         color: '#fff',
                         weight: 2,
                         fillOpacity: 0.9
-                    }).addTo(map).bindPopup('<b>Lokasi Anda</b>').openPopup();
+                    }).addTo(map).bindPopup('<b>Your location</b>').openPopup();
 
                     const locLabel = document.getElementById('loc-label');
-                    if (locLabel) locLabel.textContent = 'Lokasi: posisi saat ini';
+                    if (locLabel) locLabel.textContent = 'Location: current position';
 
                     updateDistances();
                 },
-                () => alert('Tidak dapat mengakses lokasi. Pastikan izin lokasi diaktifkan.')
+                () => alert('Unable to access your location. Please enable location permission.')
             );
         });
     }

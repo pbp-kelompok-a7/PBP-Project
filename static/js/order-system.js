@@ -62,7 +62,7 @@
       const seconds = String(remaining % 60).padStart(2, "0");
       countdown.textContent = `${minutes}:${seconds}`;
       if (remaining === 0) {
-        document.getElementById("payment-status-label").textContent = "Waktu Pembayaran Habis";
+        document.getElementById("payment-status-label").textContent = "Payment Window Expired";
       }
     };
     updateCountdown();
@@ -96,7 +96,7 @@
       link.download = `${button.dataset.downloadQr}.png`;
       link.href = button.dataset.qrSource;
       link.click();
-      showToast("SisaBayarQR berhasil diunduh.");
+      showToast("SisaBayarQR downloaded successfully.");
     });
   });
 
@@ -111,7 +111,7 @@
         file.type === "image/png" && file.name.toLowerCase().endsWith(".png");
       scanPayment.disabled = !valid;
       if (!file) {
-        paymentFileName.textContent = "Belum ada file dipilih";
+        paymentFileName.textContent = "No file selected";
       } else if (!valid) {
         paymentFileName.textContent = "Gunakan PNG asli hasil unduhan, maksimal 5 MB.";
         paymentProof.value = "";
@@ -137,9 +137,9 @@
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(button.dataset.copy);
-        showToast("Kode klaim berhasil disalin.");
+        showToast("Claim code copied successfully.");
       } catch (_error) {
-        showToast(`Kode klaim: ${button.dataset.copy}`);
+        showToast(`Claim code: ${button.dataset.copy}`);
       }
     });
   });

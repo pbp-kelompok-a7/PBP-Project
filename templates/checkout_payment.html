@@ -4,15 +4,15 @@
 {% block order_content %}
 {% if screen == 'checkout' %}
     <section class="page-heading">
-        <h1>Keranjang</h1>
-        <p>Periksa produk, jumlah, dan jadwal pengambilan sebelum membayar.</p>
+        <h1>Cart</h1>
+        <p>Review products, quantities, and pickup schedules before paying.</p>
     </section>
 
     {% if cart_items %}
         <form method="post" action="{% url 'main:checkout' %}" class="checkout-layout checkout-form" data-cart-form>
             {% csrf_token %}
             <section class="panel checkout-items" aria-labelledby="checkout-items-title">
-                <h2 id="checkout-items-title">Item Pesanan</h2>
+                <h2 id="checkout-items-title">Order Items</h2>
                 {% for item in cart_items %}
                     <div class="cart-item" data-cart-item data-unit-price="{{ item.product.discount_price|unlocalize }}" data-original-price="{{ item.product.real_price|unlocalize }}">
                         <article class="product-card">
@@ -34,23 +34,23 @@
                             </div>
                         </article>
                         <div class="order-meta-grid">
-                            <div class="meta-item"><span class="meta-icon" aria-hidden="true">◷</span><div><span>Waktu Pengambilan</span><strong>{{ item.product.start_pickup|date:'d M Y, H:i' }} – {{ item.product.end_pickup|date:'d M Y, H:i' }}</strong></div></div>
-                            <div class="meta-item"><span class="meta-icon" aria-hidden="true">⌖</span><div><span>Lokasi Toko</span><strong>{{ item.product.pickup_address|default:'Alamat merchant belum diisi' }}</strong></div></div>
+                            <div class="meta-item"><span class="meta-icon" aria-hidden="true">◷</span><div><span>Pickup Time</span><strong>{{ item.product.start_pickup|date:'d M Y, H:i' }} – {{ item.product.end_pickup|date:'d M Y, H:i' }}</strong></div></div>
+                            <div class="meta-item"><span class="meta-icon" aria-hidden="true">⌖</span><div><span>Store Location</span><strong>{{ item.product.pickup_address|default:'Merchant address not provided' }}</strong></div></div>
                         </div>
-                        {% if not item.available %}<p class="inline-notice">Stok atau jadwal pickup tidak tersedia. Kurangi jumlah atau hapus produk ini.</p>{% endif %}
+                        {% if not item.available %}<p class="inline-notice">Stock or pickup schedule is unavailable. Reduce the quantity or remove this product.</p>{% endif %}
                     </div>
                 {% endfor %}
                 <div class="cart-actions">
                     <button class="secondary-button" type="submit" name="action" value="update">Simpan Jumlah</button>
-                    <a class="secondary-button" href="{% url 'catalog:catalog_list' %}">Tambah Produk</a>
+                    <a class="secondary-button" href="{% url 'catalog:catalog_list' %}">Add Products</a>
                 </div>
             </section>
             <aside class="panel order-summary" aria-labelledby="order-summary-title">
-                <h2 id="order-summary-title">Ringkasan Pesanan</h2>
+                <h2 id="order-summary-title">Order Summary</h2>
                 <dl>
                     <div><dt>Subtotal</dt><dd id="summary-subtotal">{{ cart_total|rupiah }}</dd></div>
                     <div><dt>Biaya Layanan</dt><dd>Rp0</dd></div>
-                    <div class="summary-total"><dt>Total Pembayaran</dt><dd id="summary-total">{{ cart_total|rupiah }}</dd></div>
+                    <div class="summary-total"><dt>Total Payment</dt><dd id="summary-total">{{ cart_total|rupiah }}</dd></div>
                 </dl>
                 <div class="savings-card">
                     <span class="leaf-icon" aria-hidden="true">●</span>
@@ -62,23 +62,23 @@
         </form>
     {% else %}
         <section class="panel empty-order-state">
-            <h2>Keranjang masih kosong</h2>
-            <p>Pilih produk melalui katalog untuk mulai memesan.</p>
+            <h2>Your cart is empty</h2>
+            <p>Choose products from the catalog to start ordering.</p>
             <a class="secondary-button" href="{% url 'catalog:catalog_list' %}">Lihat Katalog</a>
         </section>
     {% endif %}
 {% else %}
-    <a class="back-link" href="{% url 'main:order_list' %}">← Pesanan Saya</a>
+    <a class="back-link" href="{% url 'main:order_list' %}">← My Orders</a>
     <section class="page-heading payment-heading">
-        <h1>Pembayaran</h1>
-        <p>Lakukan pembayaran dalam 15 menit untuk mengamankan pesanan Anda.</p>
+        <h1>Payment</h1>
+        <p>Complete payment within 15 minutes to secure your order.</p>
     </section>
     <div class="payment-layout"{% if payment_status == 'pending' %} data-payment-poll data-status-url="{{ status_url }}"{% endif %}>
         <div class="payment-main-column">
             <section class="payment-timer"{% if payment_status == 'pending' %} data-payment-deadline="{{ payment_deadline|date:'c' }}"{% endif %} aria-label="Status pembayaran">
                 <span class="timer-icon" aria-hidden="true">◷</span>
-                <div><strong id="payment-status-label">{{ payment_status_label }}</strong><span>Status pembayaran diperbarui otomatis.</span></div>
-                {% if payment_status == 'pending' %}<div class="countdown-wrap"><strong id="payment-countdown">15:00</strong><span>Waktu tersisa</span></div>{% endif %}
+                <div><strong id="payment-status-label">{{ payment_status_label }}</strong><span>Payment status updates automatically.</span></div>
+                {% if payment_status == 'pending' %}<div class="countdown-wrap"><strong id="payment-countdown">15:00</strong><span>Time remaining</span></div>{% endif %}
             </section>
             <section class="panel qr-payment-card">
                 <div class="qr-frame qr-frame-large">
@@ -86,8 +86,8 @@
                 </div>
                 <div class="qr-payment-copy">
                     <span class="qr-label">SisaBayarQR</span>
-                    <span class="muted">Referensi Pembayaran</span><strong>{{ order.order_number }}</strong>
-                    <span class="muted payment-total-label">Total Pembayaran</span>
+                    <span class="muted">Payment Reference</span><strong>{{ order.order_number }}</strong>
+                    <span class="muted payment-total-label">Total Payment</span>
                     <strong class="payment-total">{{ payment_total|rupiah }}</strong>
                     {% if payment_status == 'pending' %}
                         <button class="secondary-button" type="button" data-download-qr="{{ order.payment_qr_id }}" data-qr-source="{{ payment_qr_image }}">Unduh SisaBayarQR</button>
@@ -104,16 +104,16 @@
             </section>
         </div>
         <aside class="panel payment-steps">
-            <h2>Cara Pembayaran</h2>
+            <h2>How to Pay</h2>
             <ol>
-                <li><span>1</span><p>Unduh SisaBayarQR pesanan ini.</p></li>
-                <li><span>2</span><p>Dalam simulasi ini, admin memindai QR dan mengonfirmasi pembayaran.</p></li>
-                <li><span>3</span><p>Setelah pembayaran berhasil, QR klaim tersedia di Pesanan Saya.</p></li>
+                <li><span>1</span><p>Download this order's SisaBayarQR.</p></li>
+                <li><span>2</span><p>In this simulation, an admin scans the QR code and confirms payment.</p></li>
+                <li><span>3</span><p>After payment succeeds, the claim QR is available in My Orders.</p></li>
             </ol>
             {% if payment_status == 'paid' or payment_status == 'completed' %}
-                <a class="primary-button" href="{{ order_list_url }}">Lihat QR Klaim</a>
+                <a class="primary-button" href="{{ order_list_url }}">View Claim QR</a>
             {% elif payment_status == 'expired' %}
-                <a class="primary-button" href="{% url 'main:checkout' %}">Kembali ke Keranjang</a>
+                <a class="primary-button" href="{% url 'main:checkout' %}">Back to Cart</a>
             {% endif %}
         </aside>
     </div>

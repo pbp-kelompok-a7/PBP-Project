@@ -244,7 +244,7 @@ def api_register(request):
         return Response(
             {
                 "status": True,
-                "message": "Akun berhasil dibuat. Silakan login.",
+                "message": "Account created successfully. Please sign in.",
                 "token": token.key,
                 "username": user.username,
                 "role": "consumer",
@@ -254,7 +254,7 @@ def api_register(request):
         )
 
     # Ambil pesan error yang ramah pengguna
-    first_error = "Registrasi gagal."
+    first_error = "Registration failed."
     for field, errors in serializer.errors.items():
         if isinstance(errors, list) and errors:
             first_error = f"{errors[0]}"
@@ -285,7 +285,7 @@ def api_logout(request):
         response = Response(
             {
                 "status": True,
-                "message": "Logout berhasil!",
+                "message": "Signed out successfully!",
             },
             status=status.HTTP_200_OK,
         )
@@ -342,7 +342,7 @@ def register(request):
             user = form.save()
             UserProfile.objects.get_or_create(user=user, defaults={"role": UserProfile.Role.CONSUMER})
             ConsumerProfile.objects.get_or_create(user=user)
-            messages.success(request, "Akun berhasil dibuat. Silakan login.")
+            messages.success(request, "Account created successfully. Please sign in.")
             return redirect("main:login")
     else:
         form = UserCreationForm()
@@ -825,13 +825,13 @@ def simulator_bayar_view(request):
                     payment_qr_id=payload["items"][0][0], consumer_id=payload["consumer"]
                 ).first()
                 if first is None:
-                    raise ValidationError("Pesanan pada QR tidak ditemukan.")
+                    raise ValidationError("The order in this QR code was not found.")
                 orders = _payment_orders(first)
                 if payload != _payment_data(orders):
                     raise ValidationError("QR tidak cocok dengan rincian atau total pembayaran.")
                 if any(item.payment_status != OrderSystem.PaymentStatus.PENDING for item in orders):
                     request.session.pop("verified_payment", None)
-                    messages.error(request, "Pembayaran sudah diproses atau waktu pembayaran habis.")
+                    messages.error(request, "Payment has already been processed or the payment window has expired.")
                     return redirect("main:simulator_bayar")
                 if action == "scan":
                     orders[0].payment_proof.save(upload.name, upload, save=True)
@@ -850,7 +850,7 @@ def simulator_bayar_view(request):
 
             if action == "confirm":
                 request.session.pop("verified_payment", None)
-                messages.success(request, "Pembayaran berhasil. QR klaim tersedia pada Pesanan Saya.")
+                messages.success(request, "Payment successful. Your claim QR is available in My Orders.")
                 return redirect("main:simulator_bayar")
             request.session["verified_payment"] = token
             context.update(_payment_context(orders))
@@ -858,7 +858,7 @@ def simulator_bayar_view(request):
             messages.success(request, "SisaBayarQR valid. Periksa rincian sebelum konfirmasi.")
         except (ValidationError, signing.BadSignature, KeyError, IndexError, TypeError, OSError) as error:
             request.session.pop("verified_payment", None)
-            message = "; ".join(error.messages) if isinstance(error, ValidationError) else "SisaBayarQR tidak valid. Silakan unggah ulang."
+            message = "; ".join(error.messages) if isinstance(error, ValidationError) else "Invalid SisaBayarQR. Please upload it again."
             messages.error(request, message)
     return render(request, "simulator_bayar.html", context)
 
@@ -985,8 +985,8 @@ def validate_claim_view(request):
         )
         if order is None:
             if _is_api_request(request):
-                return JsonResponse({"success": False, "error": "Kode klaim tidak ditemukan untuk merchant ini."})
-            messages.error(request, "Kode klaim tidak ditemukan untuk merchant ini.")
+                return JsonResponse({"success": False, "error": "Claim code not found for this merchant."})
+            messages.error(request, "Claim code not found for this merchant.")
         else:
             with transaction.atomic():
                 claim_orders = _store_claim_orders(order, lock=True)
@@ -1066,7 +1066,7 @@ def withdraw_funds_view(request):
             wallet.save(update_fields=("balance", "updated_at"))
             messages.success(
                 request,
-                f"Pencairan {_rupiah(amount)} berhasil diproses.",
+                f"Withdrawal of {_rupiah(amount)} processed successfully.",
             )
 
     if _is_merchant(request.user):
@@ -1089,7 +1089,7 @@ def product_create(request):
         product = form.save(commit=False)
         product.merchant = request.user
         product.save()
-        messages.success(request, "Produk berhasil diunggah.")
+        messages.success(request, "Product uploaded successfully.")
         return redirect("main:product_view")
     return render(request, "product_form.html", {"form": form, "page_title": "Tambah Produk"})
 
@@ -1102,7 +1102,7 @@ def product_update(request, product_id):
     form = MerchantProductForm(request.POST or None, request.FILES or None, instance=product)
     if request.method == "POST" and form.is_valid():
         form.save()
-        messages.success(request, "Produk berhasil diperbarui.")
+        messages.success(request, "Product updated successfully.")
         return redirect("main:product_view")
     return render(request, "product_form.html", {"form": form, "page_title": "Edit Produk", "product": product})
 
@@ -1114,7 +1114,7 @@ def product_delete(request, product_id):
     product = get_object_or_404(MerchantProduct, product_id=product_id, merchant=request.user)
     try:
         product.delete()
-        messages.success(request, "Produk berhasil dihapus.")
+        messages.success(request, "Product deleted successfully.")
     except ProtectedError:
             product.product_status = MerchantProduct.Status.INACTIVE
             product.save(update_fields=["product_status"])
@@ -1132,7 +1132,7 @@ def _require_merchant_api(request):
         return None, Response(
             {
                 "status": False,
-                "message": "Autentikasi diperlukan. Silakan login kembali.",
+                "message": "Authentication is required. Please sign in again.",
             },
             status=status.HTTP_401_UNAUTHORIZED,
         )
@@ -1304,14 +1304,14 @@ def api_merchant_product_create(request):
         return Response(
             {
                 "status": True,
-                "message": "Produk berhasil diunggah.",
+                "message": "Product uploaded successfully.",
                 "data": serializer.data,
             },
             status=status.HTTP_201_CREATED,
         )
     except Exception as e:
         return Response(
-            {"status": False, "message": f"Gagal membuat produk: {str(e)}"},
+            {"status": False, "message": f"Could not create product: {str(e)}"},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -1380,14 +1380,14 @@ def api_merchant_product_update(request, product_id):
         return Response(
             {
                 "status": True,
-                "message": "Produk berhasil diperbarui.",
+                "message": "Product updated successfully.",
                 "data": serializer.data,
             },
             status=status.HTTP_200_OK,
         )
     except Exception as e:
         return Response(
-            {"status": False, "message": f"Gagal memperbarui produk: {str(e)}"},
+            {"status": False, "message": f"Could not update product: {str(e)}"},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -1406,7 +1406,7 @@ def api_merchant_product_delete(request, product_id):
     try:
         product.delete()
         return Response(
-            {"status": True, "message": "Produk berhasil dihapus."},
+            {"status": True, "message": "Product deleted successfully."},
             status=status.HTTP_200_OK,
         )
     except ProtectedError:
@@ -1533,12 +1533,12 @@ def consumer_profile_update_api(request):
         profile.save(update_fields=("phone_number",))
 
     if "new_password" in data:
-        return Response({"success": True, "message": "Kata sandi berhasil diperbarui."})
+        return Response({"success": True, "message": "Password updated successfully."})
 
     profile.refresh_from_db()
     return Response({
         "success": True,
-        "message": "Profil berhasil diperbarui.",
+        "message": "Profile updated successfully.",
         "profile": ConsumerProfileSerializer(profile).data,
     })
 
@@ -1562,14 +1562,14 @@ def _edit_profile_page(request): #mengedit profil dan mengubah password
         action = request.POST.get("action")
         if action == "profile" and profile_form.is_valid(): #menyimpan perubahan profil
             profile_form.save()
-            messages.success(request, "Profil berhasil diperbarui.")
+            messages.success(request, "Profile updated successfully.")
             return redirect("main:edit_profile")
 
         #mengubah password
         if action == "password" and password_form.is_valid():
             user = password_form.save()
             update_session_auth_hash(request, user)
-            messages.success(request, "Kata sandi berhasil diubah.")
+            messages.success(request, "Password changed successfully.")
             return redirect("main:edit_profile")
     else:
         profile_form = ConsumerProfileForm(
@@ -1720,6 +1720,16 @@ def landing_daily_deals(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, IsConsumerProfileUser])
 def consumer_orders_api(request):
+    orders = list(
+        OrderSystem.objects.filter(
+            consumer=request.user,
+        ).select_related("product", "product__merchant")
+    )
+    for current in orders:
+        if current.is_payment_expired or current.is_pickup_expired:
+            with transaction.atomic():
+                locked = OrderSystem.objects.select_for_update().get(pk=current.pk)
+                _expire_locked_order(locked)
     orders = OrderSystem.objects.filter(
         consumer=request.user,
     ).select_related("product", "product__merchant")
@@ -1745,7 +1755,7 @@ def _require_order_role(request, check_fn, role_name):
     user = request.user
     if not user or not user.is_authenticated:
         return None, Response(
-            {"status": False, "message": "Autentikasi diperlukan. Silakan login kembali."},
+            {"status": False, "message": "Authentication is required. Please sign in again."},
             status=status.HTTP_401_UNAUTHORIZED,
         )
     if not check_fn(user):
@@ -1930,13 +1940,13 @@ def api_simulator_bayar(request):
                 consumer_id=payload["consumer"],
             ).first()
             if first is None:
-                raise ValidationError("Pesanan pada QR tidak ditemukan.")
+                raise ValidationError("The order in this QR code was not found.")
             orders = _payment_orders(first)
             if payload != _payment_data(orders):
                 raise ValidationError("QR tidak cocok dengan rincian atau total pembayaran.")
             if any(item.payment_status != OrderSystem.PaymentStatus.PENDING for item in orders):
                 return Response(
-                    {"status": False, "message": "Pembayaran sudah diproses atau waktu pembayaran habis."},
+                    {"status": False, "message": "Payment has already been processed or the payment window has expired."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -1955,7 +1965,7 @@ def api_simulator_bayar(request):
         return Response({
             "status": True,
             "message": (
-                "Pembayaran berhasil. QR klaim tersedia pada Pesanan Saya."
+                "Payment successful. Your claim QR is available in My Orders."
                 if action == "confirm"
                 else "SisaBayarQR valid. Periksa rincian sebelum konfirmasi."
             ),
@@ -1977,7 +1987,7 @@ def api_simulator_bayar(request):
         message = (
             "; ".join(error.messages)
             if isinstance(error, ValidationError)
-            else "SisaBayarQR tidak valid. Silakan unggah ulang."
+            else "Invalid SisaBayarQR. Please upload it again."
         )
         return Response({"status": False, "message": message}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2038,7 +2048,7 @@ def api_merchant_validate_claim(request):
     action = str(data.get("action", "")).strip().lower() if request.method == "POST" else "check"
 
     if not code:
-        return Response({"status": False, "message": "Masukkan kode klaim."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"status": False, "message": "Enter a claim code."}, status=status.HTTP_400_BAD_REQUEST)
 
     order = (
         OrderSystem.objects.select_related("consumer", "product")
@@ -2047,7 +2057,7 @@ def api_merchant_validate_claim(request):
     )
     if order is None:
         return Response(
-            {"status": False, "message": "Kode klaim tidak ditemukan untuk merchant ini."},
+            {"status": False, "message": "Claim code not found for this merchant."},
             status=status.HTTP_404_NOT_FOUND,
         )
 
@@ -2112,6 +2122,6 @@ def api_merchant_withdraw(request):
 
     return Response({
         "status": True,
-        "message": f"Pencairan {_rupiah(amount)} berhasil diproses.",
+        "message": f"Withdrawal of {_rupiah(amount)} processed successfully.",
         "balance": 0,
     })

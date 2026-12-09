@@ -57,14 +57,14 @@ class RegisterSerializer(serializers.Serializer):
 
     def validate_username(self, value):
         if User.objects.filter(username__iexact=value).exists():
-            raise serializers.ValidationError("Username sudah terdaftar. Silakan pilih username lain.")
+            raise serializers.ValidationError("Username is already registered. Please choose another username.")
         return value
 
     def validate(self, data):
         pwd = data.get("password")
         pwd_confirm = data.get("password_confirm")
         if pwd_confirm and pwd != pwd_confirm:
-            raise serializers.ValidationError({"password_confirm": "Konfirmasi password tidak cocok."})
+            raise serializers.ValidationError({"password_confirm": "Password confirmation does not match."})
         return data
 
     def create(self, validated_data):
@@ -263,7 +263,7 @@ class ConsumerProfileUpdateSerializer(serializers.Serializer):
                 })
             if attrs["new_password"] != attrs["confirm_password"]:
                 raise serializers.ValidationError({
-                    "confirm_password": "Konfirmasi kata sandi tidak cocok."
+                    "confirm_password": "Password confirmation does not match."
                 })
             try:
                 validate_password(attrs["new_password"], user=user)

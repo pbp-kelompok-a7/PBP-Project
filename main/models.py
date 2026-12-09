@@ -201,9 +201,9 @@ class MerchantProduct(models.Model):
 
 class OrderSystem(models.Model):
     class PaymentStatus(models.TextChoices):
-        PENDING = "pending", "Menunggu pembayaran"
-        PAID = "paid", "Siap diklaim"
-        COMPLETED = "completed", "Selesai"
+        PENDING = "pending", "Awaiting payment"
+        PAID = "paid", "Ready for collection"
+        COMPLETED = "completed", "Completed"
         EXPIRED = "expired", "Kedaluwarsa"
 
     consumer = models.ForeignKey(
@@ -254,7 +254,7 @@ class OrderSystem(models.Model):
 
     def clean(self):
         if self.quantity < 1:
-            raise ValidationError({"quantity": "Jumlah pesanan minimal satu."})
+            raise ValidationError({"quantity": "Order quantity must be at least one."})
 
         expected_total = Decimal(self.unit_price) * self.quantity
         if self.total_price != expected_total:
@@ -292,9 +292,9 @@ class OrderSystem(models.Model):
 
     def mark_paid(self, create_claim_qr=True):
         if self.payment_status != self.PaymentStatus.PENDING:
-            raise ValidationError("Hanya pesanan pending yang dapat dibayar.")
+            raise ValidationError("Only pending orders can be paid.")
         if self.is_payment_expired:
-            raise ValidationError("Waktu pembayaran pesanan sudah habis.")
+            raise ValidationError("The payment window for this order has expired.")
 
         self.payment_status = self.PaymentStatus.PAID
         if create_claim_qr:
