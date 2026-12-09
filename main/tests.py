@@ -985,4 +985,113 @@ class MerchantProfileApiTests(TestCase):
         self.assertEqual(admin_res.status_code, 403)
 
 
+class LandingAndLocationApiTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from .models import MerchantLocationIntegrator
+
+        now = timezone.now()
+        cls.merchant_new = User.objects.create_user(
+            username="merchant_recent",
+            password="test-password",
+            first_name="Roti Baru",
+        )
+        cls.merchant_new.profile.role = UserProfile.Role.MERCHANT
+        cls.merchant_new.profile.save(update_fields=("role",))
+
+        cls.merchant_old = User.objects.create_user(
+            username="merchant_veteran",
+            password="test-password",
+            first_name="Kopi Lama",
+        )
+        cls.merchant_old.profile.role = UserProfile.Role.MERCHANT
+        cls.merchant_old.profile.save(update_fields=("role",))
+        User.objects.filter(pk=cls.merchant_old.pk).update(
+            date_joined=now - timedelta(days=60)
+        )
+
+        cls.location = MerchantLocationIntegrator.objects.create(
+            name_merchant="Roti Baru",
+            address="Jl. Margonda Raya No. 1",
+            latitude=-6.369,
+            longitude=106.828,
+        )
+
+        cls.deal_low = MerchantProduct.objects.create(
+            merchant=cls.merchant_new,
+            product_name="Croissant Pack",
+            product_stock=3,
+            product_status=MerchantProduct.Status.AVAILABLE,
+            real_price=Decimal("40000"),
+            discount_rate=Decimal("25"),
+            start_pickup=now + timedelta(hours=1),
+            end_pickup=now + timedelta(hours=3),
+            address="Jl. Margonda Raya No. 1",
+        )
+        cls.deal_high = MerchantProduct.objects.create(
+            merchant=cls.merchant_old,
+            product_name="Pastry Surprise Box",
+            product_stock=2,
+            product_status=MerchantProduct.Status.AVAILABLE,
+            real_price=Decimal("50000"),
+            discount_rate=Decimal("60"),
+            start_pickup=now + timedelta(hours=1),
+            end_pickup=now + timedelta(hours=4),
+            address="Jl. Raya Depok No. 2",
+        )
+        # Expired product should be excluded from active deals & stats
+        MerchantProduct.objects.create(
+            merchant=cls.merchant_old,
+            product_name="Expired Bread",
+            product_stock=5,
+            product_status=MerchantProduct.Status.AVAILABLE,
+            real_price=Decimal("20000"),
+            discount_rate=Decimal("80"),
+            start_pickup=now - timedelta(hours=4),
+            end_pickup=now - timedelta(hours=1),
+        )
+
+    def test_landing_and_v1_endpoints_return_real_stats_and_sorted_deals(self):
+        for route_name in ("main:landing-data", "main:api-v1-landing-data"):
+            res = self.client.get(reverse(route_name))
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            stats = body["environment_stats"]
+            self.assertEqual(stats["available_packages"], 2)
+            self.assertEqual(stats["active_merchants"], 2)
+            self.assertEqual(stats["new_merchants"], 1)
+            self.assertEqual(stats["max_discount_percent"], 60)
+            self.assertEqual(stats["estimated_co2_saved_kg"], 5.0)
+
+            deals = body["daily_deals"]
+            self.assertEqual(len(deals), 2)
+            self.assertEqual(deals[0]["id"], self.deal_high.product_id)
+            self.assertEqual(deals[0]["product_id"], self.deal_high.product_id)
+            self.assertEqual(deals[0]["original_price"], 50000)
+            self.assertEqual(deals[0]["discounted_price"], 20000)
+            self.assertEqual(deals[0]["discount_percentage"], 60)
+            self.assertEqual(deals[1]["discount_percentage"], 25)
+
+    def test_daily_deals_and_merchant_locations_endpoints(self):
+        for route_name in ("main:landing-daily-deals", "main:api-v1-landing-daily-deals"):
+            res = self.client.get(reverse(route_name))
+            self.assertEqual(res.status_code, 200)
+            deals = res.json()
+            self.assertEqual(len(deals), 2)
+            self.assertEqual(deals[0]["product_id"], self.deal_high.product_id)
+
+        for route_name in ("main:merchant-location-list", "main:api-v1-merchant-location-list"):
+            res = self.client.get(reverse(route_name))
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(len(res.json()), 1)
+            self.assertEqual(res.json()[0]["name_merchant"], "Roti Baru")
+
+        detail_res = self.client.get(
+            reverse("main:api-v1-merchant-location-detail", args=(self.location.id_merchant,))
+        )
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertEqual(detail_res.json()["name_merchant"], "Roti Baru")
+
+
+
 

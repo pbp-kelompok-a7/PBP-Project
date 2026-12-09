@@ -29,6 +29,10 @@ urlpatterns = [
     path("merchants/locations/<str:id_merchant>/", views.merchant_location_detail, name="merchant-location-detail"),
     path("landing/", views.landing_data, name="landing-data"),
     path("landing/daily-deals/", views.landing_daily_deals, name="landing-daily-deals"),
+    path("api/v1/merchants/locations/", views.merchant_location_list, name="api-v1-merchant-location-list"),
+    path("api/v1/merchants/locations/<str:id_merchant>/", views.merchant_location_detail, name="api-v1-merchant-location-detail"),
+    path("api/v1/landing/", views.landing_data, name="api-v1-landing-data"),
+    path("api/v1/landing/daily-deals/", views.landing_daily_deals, name="api-v1-landing-daily-deals"),
     
     #ConsumerProfile
     path( #untuk mengedit profil dan mengubah password konsumen

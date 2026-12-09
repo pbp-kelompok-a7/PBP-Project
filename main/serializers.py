@@ -91,20 +91,33 @@ class MerchantLocationSerializer(serializers.ModelSerializer):
         ]
 
 class DailyDealSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(source="product_id", read_only=True)
     merchant_name = serializers.SerializerMethodField()
+    original_price = serializers.SerializerMethodField()
+    discounted_price = serializers.SerializerMethodField()
+    discount_price = serializers.SerializerMethodField()
     discount_percentage = serializers.SerializerMethodField()
+    address = serializers.SerializerMethodField()
+    photo_url = serializers.SerializerMethodField()
 
     class Meta:
         model = MerchantProduct
         fields = [
             "id",
+            "product_id",
             "product_name",
             "merchant_name",
+            "real_price",
             "original_price",
+            "discount_price",
             "discounted_price",
+            "discount_rate",
             "discount_percentage",
             "product_stock",
             "address",
+            "photo_url",
+            "start_pickup",
+            "end_pickup",
         ]
 
     def get_merchant_name(self, obj):
@@ -114,12 +127,39 @@ class DailyDealSerializer(serializers.ModelSerializer):
             return obj.merchant.first_name or obj.merchant.username
         return "Mitra SisaBijak"
 
+    def get_original_price(self, obj):
+        try:
+            return int(round(obj.real_price))
+        except Exception:
+            return 0
+
+    def get_discounted_price(self, obj):
+        try:
+            return int(round(obj.discount_price))
+        except Exception:
+            return 0
+
+    def get_discount_price(self, obj):
+        return self.get_discounted_price(obj)
+
     def get_discount_percentage(self, obj):
-        orig = getattr(obj, "original_price", 0) or 0
-        disc = getattr(obj, "discounted_price", 0) or 0
-        if orig > 0 and orig >= disc:
-            return round(((orig - disc) / orig) * 100)
-        return 0
+        try:
+            return int(round(obj.discount_rate))
+        except Exception:
+            return 0
+
+    def get_address(self, obj):
+        return obj.pickup_address
+
+    def get_photo_url(self, obj):
+        try:
+            url = obj.photo_url
+            request = self.context.get("request")
+            if url and url.startswith("/") and request is not None:
+                return request.build_absolute_uri(url)
+            return url or ""
+        except Exception:
+            return ""
 
 
 class LoginSerializer(serializers.Serializer):

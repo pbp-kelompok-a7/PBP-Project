@@ -24,7 +24,7 @@ from django.contrib.auth.models import User
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Max
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -1718,10 +1718,26 @@ def merchant_location_detail(request, id_merchant):
     serializer = MerchantLocationSerializer(location)
     return Response(serializer.data)
 
-def _get_top_daily_deals(limit=None):
+def _available_landing_products():
+    """Mengambil produk surplus yang aktif, tersedia, dan belum melewati jam pickup."""
+    return (
+        MerchantProduct.objects.filter(
+            product_status=MerchantProduct.Status.AVAILABLE,
+            product_stock__gt=0,
+            end_pickup__gt=timezone.now(),
+        )
+        .select_related("merchant")
+    )
+
+
+def _get_top_daily_deals(limit=None, request=None):
     """Mengambil produk tersedia dengan persentase diskon tertinggi."""
-    available_products = MerchantProduct.objects.filter(product_stock__gt=0)
-    serializer = DailyDealSerializer(available_products, many=True)
+    available_products = _available_landing_products()
+    serializer = DailyDealSerializer(
+        available_products,
+        many=True,
+        context={"request": request},
+    )
     sorted_deals = sorted(
         serializer.data,
         key=lambda item: item["discount_percentage"],
@@ -1744,12 +1760,26 @@ def _detect_user_role(user):
 @permission_classes([AllowAny])
 def landing_data(request):
     """Endpoint utama halaman Landing Page & konfigurasi Base Platform."""
-    daily_deals = _get_top_daily_deals(limit=6)
+    daily_deals = _get_top_daily_deals(limit=6, request=request)
     nearby_qs = MerchantLocationIntegrator.objects.all()[:5]
     nearby_merchants = MerchantLocationSerializer(nearby_qs, many=True).data
 
-    total_available_items = MerchantProduct.objects.filter(product_stock__gt=0).count()
-    total_merchants = MerchantLocationIntegrator.objects.count()
+    available_products = _available_landing_products()
+    total_available_items = available_products.count()
+    max_discount = available_products.aggregate(max_disc=Max("discount_rate"))["max_disc"]
+    max_discount_percent = int(round(max_discount)) if max_discount is not None else 0
+
+    location_merchants = MerchantLocationIntegrator.objects.count()
+    registered_merchants = UserProfile.objects.filter(
+        role=UserProfile.Role.MERCHANT,
+    ).count()
+    total_merchants = max(location_merchants, registered_merchants)
+
+    thirty_days_ago = timezone.now() - timedelta(days=30)
+    new_merchants = UserProfile.objects.filter(
+        role=UserProfile.Role.MERCHANT,
+        user__date_joined__gte=thirty_days_ago,
+    ).count()
 
     return Response({
         "user_role": _detect_user_role(request.user),
@@ -1759,6 +1789,8 @@ def landing_data(request):
         "environment_stats": {
             "available_packages": total_available_items,
             "active_merchants": total_merchants,
+            "new_merchants": new_merchants,
+            "max_discount_percent": max_discount_percent,
             "estimated_co2_saved_kg": round(total_available_items * 2.5, 1),
         },
     })
@@ -1768,7 +1800,7 @@ def landing_data(request):
 @permission_classes([AllowAny])
 def landing_daily_deals(request):
     """Endpoint khusus daftar seluruh Daily Deals berdiskon tertinggi."""
-    return Response(_get_top_daily_deals())
+    return Response(_get_top_daily_deals(request=request))
 
 #CONSUMER PROFILE ORDER HISTORY
 @never_cache
