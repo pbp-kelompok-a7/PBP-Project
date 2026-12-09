@@ -4,7 +4,7 @@ from rest_framework.permissions import BasePermission, SAFE_METHODS
 
 # dipakai di endpoint review: lihat boleh siapa aja, tapi nulis review harus login
 class IsLoggedInOrReadOnly(BasePermission):
-    message = "Kamu harus login dulu untuk menulis review."
+    message = "You must be logged in to write a review."
 
     def has_permission(self, request, view):
         return request.method in SAFE_METHODS or request.user.is_authenticated

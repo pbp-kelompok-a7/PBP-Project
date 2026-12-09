@@ -154,7 +154,7 @@ def _is_api_request(request):
 
 
 class IsConsumerProfileUser(BasePermission):
-    message = "Endpoint ini hanya tersedia untuk akun konsumen."
+    message = "This endpoint is only available for consumer accounts."
 
     def has_permission(self, request, view):
         return _is_consumer(request.user)
@@ -186,7 +186,7 @@ def api_login(request):
         return Response(
             {
                 "status": False,
-                "message": "Username dan password wajib diisi.",
+                "message": "Username and password are required.",
             },
             status=status.HTTP_400_BAD_REQUEST,
         )
@@ -198,7 +198,7 @@ def api_login(request):
         role = get_user_role(user)
         response_data = {
             "status": True,
-            "message": f"Selamat datang, {user.username}!",
+            "message": f"Welcome, {user.username}!",
             "token": token.key,
             "username": user.username,
             "role": role,
@@ -214,7 +214,7 @@ def api_login(request):
         return Response(
             {
                 "status": False,
-                "message": "Username atau password salah.",
+                "message": "Invalid username or password.",
             },
             status=status.HTTP_401_UNAUTHORIZED,
         )
@@ -294,7 +294,7 @@ def api_logout(request):
     return Response(
         {
             "status": True,
-            "message": "Sudah dalam status logout.",
+            "message": "Already signed out.",
         },
         status=status.HTTP_200_OK,
     )
@@ -323,7 +323,7 @@ def api_account_profile(request):
             "status": False,
             "is_authenticated": False,
             "role": "guest",
-            "message": "Pengguna belum login.",
+            "message": "User is not logged in.",
         },
         status=status.HTTP_200_OK,
     )
@@ -613,12 +613,12 @@ def _payment_png(token):
 def _read_payment_qr(upload):
     """Accept only the original PNG generated for a signed SisaBayarQR."""
     if upload.size > 5 * 1024 * 1024:
-        raise ValidationError("Ukuran gambar maksimal 5 MB.")
+        raise ValidationError("Maximum image size is 5 MB.")
     try:
         upload.seek(0)
         data = upload.read()
         if not data.startswith(PAYMENT_PNG_SIGNATURE):
-            raise ValidationError("Unggah file PNG SisaBayarQR yang diunduh dari aplikasi.")
+            raise ValidationError("Please upload the SisaBayarQR PNG file downloaded from the app.")
 
         token = None
         offset = len(PAYMENT_PNG_SIGNATURE)
@@ -640,13 +640,13 @@ def _read_payment_qr(upload):
             offset = end
 
         if not token:
-            raise ValidationError("PNG bukan SisaBayarQR yang diunduh dari aplikasi.")
+            raise ValidationError("This PNG is not a SisaBayarQR downloaded from the app.")
         signing.loads(token, salt=PAYMENT_QR_SALT)
         if not hmac.compare_digest(data, _payment_png(token)):
-            raise ValidationError("Gambar QR telah diubah. Unggah PNG asli hasil unduhan.")
+            raise ValidationError("The QR image has been modified. Please upload the original downloaded PNG.")
         return token
     except (UnicodeDecodeError, signing.BadSignature, ValueError) as error:
-        raise ValidationError("Tanda tangan SisaBayarQR tidak valid.") from error
+        raise ValidationError("Invalid SisaBayarQR signature.") from error
     finally:
         upload.seek(0)
 
@@ -1140,7 +1140,7 @@ def _require_merchant_api(request):
         return None, Response(
             {
                 "status": False,
-                "message": "Akses ditolak. Hanya akun Merchant yang diizinkan.",
+                "message": "Access denied. Merchant account required.",
             },
             status=status.HTTP_403_FORBIDDEN,
         )
@@ -1158,7 +1158,7 @@ def _get_owned_merchant_product(request, product_id):
         return None, Response(
             {
                 "status": False,
-                "message": "Anda tidak memiliki akses ke produk ini.",
+                "message": "You do not have access to this product.",
             },
             status=status.HTTP_403_FORBIDDEN,
         )
@@ -1238,7 +1238,7 @@ def api_merchant_product_create(request):
     name = str(data.get("product_name", "")).strip()
     if not name:
         return Response(
-            {"status": False, "message": "Nama produk wajib diisi."},
+            {"status": False, "message": "Product name is required."},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -1246,12 +1246,12 @@ def api_merchant_product_create(request):
         real_price = Decimal(str(data.get("real_price", "0")))
         if real_price <= 0:
             return Response(
-                {"status": False, "message": "Harga asli harus lebih besar dari 0."},
+                {"status": False, "message": "Original price must be greater than 0."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
     except Exception:
         return Response(
-            {"status": False, "message": "Format harga asli tidak valid."},
+            {"status": False, "message": "Invalid original price format."},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -1259,7 +1259,7 @@ def api_merchant_product_create(request):
         discount_rate = Decimal(str(data.get("discount_rate", "0")))
         if discount_rate < 0 or discount_rate > 100:
             return Response(
-                {"status": False, "message": "Diskon harus bernilai antara 0% dan 100%."},
+                {"status": False, "message": "Discount must be between 0% and 100%."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
     except Exception:
@@ -1415,7 +1415,7 @@ def api_merchant_product_delete(request, product_id):
         return Response(
             {
                 "status": True,
-                "message": "Produk sudah memiliki riwayat pesanan, status dialihkan menjadi nonaktif.",
+                "message": "This product has existing order history, so its status has been set to inactive.",
             },
             status=status.HTTP_200_OK,
         )
@@ -1760,7 +1760,7 @@ def _require_order_role(request, check_fn, role_name):
         )
     if not check_fn(user):
         return None, Response(
-            {"status": False, "message": f"Akses ditolak. Khusus akun {role_name}."},
+            {"status": False, "message": f"Access denied. {role_name} account required."},
             status=status.HTTP_403_FORBIDDEN,
         )
     return user, None
@@ -1812,7 +1812,7 @@ def api_order_checkout(request):
             raw_items = [{"product_id": pid, "quantity": qty}]
         else:
             return Response(
-                {"status": False, "message": "Pilih minimal satu produk untuk checkout."},
+                {"status": False, "message": "Select at least one product to checkout."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1828,7 +1828,7 @@ def api_order_checkout(request):
             raise ValueError
     except (ValueError, TypeError, AttributeError):
         return Response(
-            {"status": False, "message": "Jumlah pesanan harus antara 1 sampai 10 per produk."},
+            {"status": False, "message": "Order quantity must be between 1 and 10 per product."},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -1845,7 +1845,7 @@ def api_order_checkout(request):
             for p in products
         ):
             return Response(
-                {"status": False, "message": "Stok atau jadwal pickup berubah. Periksa kembali keranjang."},
+                {"status": False, "message": "Stock or pickup schedule has changed. Please review your cart."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1870,7 +1870,7 @@ def api_order_checkout(request):
             product.save(update_fields=("product_stock", "product_status"))
 
     return Response(
-        {"status": True, "message": "Pesanan dibuat.", **_serialize_payment_payload(orders, request)},
+        {"status": True, "message": "Order created.", **_serialize_payment_payload(orders, request)},
         status=status.HTTP_201_CREATED,
     )
 
@@ -1922,16 +1922,16 @@ def api_simulator_bayar(request):
     try:
         if action == "scan":
             if upload is None:
-                raise ValidationError("Pilih gambar SisaBayarQR terlebih dahulu.")
+                raise ValidationError("Please choose a SisaBayarQR image first.")
             token = _read_payment_qr(upload)
         elif action == "confirm":
             token = data.get("payment_token")
             if not token and upload is not None:
                 token = _read_payment_qr(upload)
             if not token:
-                raise ValidationError("Unggah dan verifikasi SisaBayarQR sebelum konfirmasi.")
+                raise ValidationError("Please upload and verify SisaBayarQR before confirming.")
         else:
-            raise ValidationError("Aksi pembayaran tidak valid.")
+            raise ValidationError("Invalid payment action.")
 
         payload = signing.loads(token, salt=PAYMENT_QR_SALT)
         with transaction.atomic():
@@ -1943,7 +1943,7 @@ def api_simulator_bayar(request):
                 raise ValidationError("The order in this QR code was not found.")
             orders = _payment_orders(first)
             if payload != _payment_data(orders):
-                raise ValidationError("QR tidak cocok dengan rincian atau total pembayaran.")
+                raise ValidationError("QR does not match the order details or payment total.")
             if any(item.payment_status != OrderSystem.PaymentStatus.PENDING for item in orders):
                 return Response(
                     {"status": False, "message": "Payment has already been processed or the payment window has expired."},
@@ -1967,7 +1967,7 @@ def api_simulator_bayar(request):
             "message": (
                 "Payment successful. Your claim QR is available in My Orders."
                 if action == "confirm"
-                else "SisaBayarQR valid. Periksa rincian sebelum konfirmasi."
+                else "SisaBayarQR is valid. Review the details before confirming."
             ),
             "payment_token": token,
             "order_number": orders[0].order_number,
@@ -2088,7 +2088,7 @@ def api_merchant_validate_claim(request):
         if action == "confirm":
             if not ready_orders:
                 return Response(
-                    {"status": False, "message": "Kode ini sudah digunakan atau belum dibayar."},
+                    {"status": False, "message": "This code has already been used or has not been paid."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             total = sum((item.total_price for item in ready_orders), Decimal("0"))
@@ -2100,7 +2100,7 @@ def api_merchant_validate_claim(request):
             wallet.save(update_fields=("balance", "updated_at"))
             return Response({
                 "status": True,
-                "message": "QR valid. Pesanan selesai dan saldo merchant diperbarui.",
+                "message": "QR valid. Order completed and merchant balance updated.",
                 "claim_code": code,
             })
 
@@ -2134,7 +2134,7 @@ def api_merchant_withdraw(request):
         wallet, _ = MerchantWallet.objects.select_for_update().get_or_create(merchant=user)
         amount = wallet.balance
         if amount <= 0:
-            return Response({"status": False, "message": "Tidak ada saldo yang dapat dicairkan."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"status": False, "message": "No balance available to withdraw."}, status=status.HTTP_400_BAD_REQUEST)
         wallet.balance = Decimal("0")
         wallet.save(update_fields=("balance", "updated_at"))
 

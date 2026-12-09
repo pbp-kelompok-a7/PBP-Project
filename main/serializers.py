@@ -246,7 +246,7 @@ class ConsumerProfileUpdateSerializer(serializers.Serializer):
                 phone = phone[1:]
             if phone and (not phone.isdigit() or not 9 <= len(phone) <= 13):
                 raise serializers.ValidationError({
-                    "phone_number": "Nomor setelah +62 harus terdiri dari 9 sampai 13 digit angka."
+                    "phone_number": "Phone number after +62 must be between 9 and 13 digits."
                 })
             attrs["phone_number"] = f"+62{phone}" if phone else ""
 
@@ -254,12 +254,12 @@ class ConsumerProfileUpdateSerializer(serializers.Serializer):
             missing = [field for field in password_fields if not attrs.get(field)]
             if missing:
                 raise serializers.ValidationError({
-                    field: "Wajib diisi untuk mengubah kata sandi."
+                    field: "This field is required to change your password."
                     for field in missing
                 })
             if not user.check_password(attrs["old_password"]):
                 raise serializers.ValidationError({
-                    "old_password": "Kata sandi lama tidak sesuai."
+                    "old_password": "Current password is incorrect."
                 })
             if attrs["new_password"] != attrs["confirm_password"]:
                 raise serializers.ValidationError({
