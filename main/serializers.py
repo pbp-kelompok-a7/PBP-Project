@@ -277,6 +277,7 @@ class ConsumerProfileUpdateSerializer(serializers.Serializer):
 
 class ConsumerOrderSerializer(serializers.ModelSerializer):
     order_number = serializers.CharField(read_only=True)
+    product_id = serializers.CharField(source="product.product_id", read_only=True)
     product_name = serializers.CharField(source="product.product_name", read_only=True)
     merchant_name = serializers.CharField(source="product.merchant_name", read_only=True)
     address = serializers.CharField(source="product.pickup_address", read_only=True)
@@ -288,6 +289,7 @@ class ConsumerOrderSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "order_number",
+            "product_id",
             "product_name",
             "merchant_name",
             "address",

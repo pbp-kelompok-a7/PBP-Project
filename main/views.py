@@ -1921,11 +1921,19 @@ def api_simulator_bayar(request):
 
     try:
         if action == "scan":
-            if upload is None:
-                raise ValidationError("Please choose a SisaBayarQR image first.")
-            token = _read_payment_qr(upload)
+            if upload is not None:
+                token = _read_payment_qr(upload)
+            else:
+                raw_token = str(data.get("payment_token") or data.get("qr_data") or "").strip()
+                if raw_token.startswith(PAYMENT_QR_PREFIX):
+                    raw_token = raw_token[len(PAYMENT_QR_PREFIX):].strip()
+                if not raw_token:
+                    raise ValidationError("Please choose a SisaBayarQR image or scan a valid SisaBayarQR code.")
+                token = raw_token
         elif action == "confirm":
-            token = data.get("payment_token")
+            token = str(data.get("payment_token") or "").strip()
+            if token.startswith(PAYMENT_QR_PREFIX):
+                token = token[len(PAYMENT_QR_PREFIX):].strip()
             if not token and upload is not None:
                 token = _read_payment_qr(upload)
             if not token:
@@ -1951,7 +1959,8 @@ def api_simulator_bayar(request):
                 )
 
             if action == "scan":
-                orders[0].payment_proof.save(upload.name, upload, save=True)
+                if upload is not None:
+                    orders[0].payment_proof.save(upload.name, upload, save=True)
             else:
                 if upload is not None:
                     orders[0].payment_proof.save(upload.name, upload, save=True)
