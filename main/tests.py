@@ -251,7 +251,7 @@ class OrderSystemFlowTests(TestCase):
 
     def test_cart_add_update_remove_and_shared_navbar(self):
         response = self.client.get(reverse("main:checkout"))
-        self.assertContains(response, "Keranjang masih kosong")
+        self.assertContains(response, "Your cart is empty")
         self.assertTemplateUsed(response, "base.html")
         self.assertContains(response, reverse("main:profile"))
         self.assertContains(response, 'href="/orders/checkout/"')

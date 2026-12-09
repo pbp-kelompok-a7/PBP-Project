@@ -281,6 +281,7 @@ class ConsumerOrderSerializer(serializers.ModelSerializer):
     merchant_name = serializers.CharField(source="product.merchant_name", read_only=True)
     address = serializers.CharField(source="product.pickup_address", read_only=True)
     photo_url = serializers.SerializerMethodField()
+    claim_qr_image = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderSystem
@@ -297,9 +298,24 @@ class ConsumerOrderSerializer(serializers.ModelSerializer):
             "payment_status",
             "payment_qr_id",
             "claim_qr_code",
+            "claim_qr_image",
             "pickup_deadline",
             "created_at",
         )
+
+    def get_claim_qr_image(self, obj):
+        if not obj.claim_qr_code:
+            return ""
+        try:
+            import base64
+            from io import BytesIO
+            import qrcode
+            img = qrcode.make(obj.claim_qr_code, box_size=8, border=2)
+            buf = BytesIO()
+            img.save(buf, format="PNG")
+            return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        except Exception:
+            return ""
 
     def get_photo_url(self, obj):
         try:
