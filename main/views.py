@@ -2051,15 +2051,17 @@ def api_merchant_validate_claim(request):
     if not code and upload is not None:
         import re
         raw_bytes = upload.read()
-        marker = b"SisaBijakClaim\x00"
+        marker = b"tEXtSisaBijakClaim\x00"
         idx = raw_bytes.find(marker)
-        if idx != -1:
-            start = idx + len(marker)
-            end = raw_bytes.find(b"\x00", start)
-            candidate = raw_bytes[start:start + 32] if end == -1 else raw_bytes[start:end]
-            m = re.search(rb"SBQR-[A-Z0-9-]+", candidate.upper())
-            if m:
-                code = m.group(0).decode("ascii")
+        if idx >= 4:
+            chunk_len = int.from_bytes(raw_bytes[idx - 4 : idx], "big")
+            data_start = idx + 4
+            data_end = data_start + chunk_len
+            if data_end <= len(raw_bytes):
+                chunk_data = raw_bytes[data_start:data_end]
+                raw_code = chunk_data[len(b"SisaBijakClaim\x00"):].decode("ascii", errors="ignore").strip().upper()
+                if re.fullmatch(r"SBQR-[A-Z0-9-]+", raw_code):
+                    code = raw_code
         if not code:
             m = re.search(r"SBQR-[A-Za-z0-9-]+", getattr(upload, "name", ""))
             if m:
